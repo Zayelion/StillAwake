@@ -56,7 +56,8 @@ Expect-Failure {
 $tokens=$null;$parseErrors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Build.ps1'),[ref]$tokens,[ref]$parseErrors)
 Check (!$parseErrors) 'Build script parses'
-foreach($name in @('Quote-PS','ConvertTo-UnrealCommandLine','Invoke-Step','Assert-AutomationReport','Assert-SmokeReport','Assert-EngineVersion')){
+foreach($name in @('Quote-PS','ConvertTo-UnrealCommandLine','Invoke-Step','Assert-AutomationReport','Assert-SmokeReport',
+    'Assert-EngineVersion','Update-LatestBuild')){
     $node=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if(!$node){throw "Missing production function: $name"}
     . ([scriptblock]::Create($node.Extent.Text))
@@ -65,6 +66,48 @@ $projectRoot=$root
 Assert-EngineVersion '5.8.4'
 Check $true 'Unreal 5.8.4 is supported'
 Expect-Failure { Assert-EngineVersion '5.8.2' } 'Unreal 5.8.4 is required'
+
+# Exercise replacement in an isolated project, including a blocked pointer update.
+$fixture=Join-Path $root ('.tmp/BuildReplacement/'+[Guid]::NewGuid().ToString('N'))
+$old=@{configuration='Development';runId='20261201-110000-11111111'}
+$new=@{configuration='Development';runId='20261202-110000-22222222'}
+$shipping=@{configuration='Shipping';runId='20261201-110000-33333333'}
+foreach($build in @($old,$new,$shipping)){
+    $player=Join-Path $fixture "Builds/$($build.runId)/Windows/StillAwake"
+    New-Item -ItemType Directory -Path $player -Force | Out-Null
+    $build | ConvertTo-Json | Set-Content -LiteralPath "$player/build-info.json"
+}
+$latest=Join-Path $fixture 'Builds/latest-development.json'
+$previous=Join-Path $fixture "Builds/$($old.runId)"
+$staged=Join-Path $fixture "Saved/StagedBuilds/$($old.runId)"
+New-Item -ItemType Directory -Path "$staged/Windows" -Force | Out-Null
+New-Item -ItemType Directory -Path "$previous/Windows/StillAwake/Saved/SaveGames" -Force | Out-Null
+Set-Content -LiteralPath "$previous/Windows/StillAwake/Saved/SaveGames/StillAwakeProgress.sav" -Value 'progress'
+Set-Content -LiteralPath "$previous/archive.zip" -Value 'preserve'
+Update-LatestBuild $fixture $old
+Update-LatestBuild $fixture $shipping
+$handle=[IO.File]::Open($latest,'Open','Read','Read')
+$blocked=$false
+try { Update-LatestBuild $fixture $new }
+catch { $blocked=$true }
+finally { $handle.Dispose() }
+Check ($blocked -and (Get-Content $latest -Raw | ConvertFrom-Json).runId -eq $old.runId) 'Failed replacement keeps the old pointer'
+Check ((Test-Path "$previous/Windows") -and (Test-Path "$staged/Windows")) 'Failed replacement keeps prior files'
+Update-LatestBuild $fixture $new
+Check ((Get-Content $latest -Raw | ConvertFrom-Json).runId -eq $new.runId) 'Successful build updates the pointer'
+Check (!(Test-Path "$previous/Windows") -and !(Test-Path $staged)) 'Replaced player and staging files are removed'
+Check (Test-Path "$previous/archive.zip") 'Manual archives survive replacement'
+Check ((Get-Content -LiteralPath "$previous/Saved/SaveGames/StillAwakeProgress.sav") -eq 'progress') 'Player saves survive replacement'
+Update-LatestBuild $fixture $new
+Check (Test-Path "$fixture/Builds/$($new.runId)/Windows") 'Current player survives repeat publication'
+@{configuration='Development';runId=$shipping.runId} | ConvertTo-Json | Set-Content -LiteralPath $latest
+Update-LatestBuild $fixture $new
+Check (Test-Path "$fixture/Builds/$($shipping.runId)/Windows") 'Development never removes Shipping'
+@{configuration='Development';runId='../outside'} | ConvertTo-Json | Set-Content -LiteralPath $latest
+New-Item -ItemType Directory -Path "$fixture/outside/Windows/StillAwake" -Force | Out-Null
+Copy-Item -LiteralPath $latest -Destination "$fixture/outside/Windows/StillAwake/build-info.json"
+Update-LatestBuild $fixture $new
+Check (Test-Path "$fixture/outside/Windows") 'A malformed pointer cannot redirect cleanup'
 # UAT trims terminal quotes from pass-through arguments before appending its flags.
 foreach($name in @('ubtArgs','cookerArgs')){
     $node=$ast.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and

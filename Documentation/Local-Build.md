@@ -22,8 +22,8 @@ The PowerShell equivalent of the default command is `pwsh -NoProfile -File .\Bui
 
 ## Full build stages
 
-1. Validate the authored data, staging configuration, and required source files.
-2. Compile and run the 38 native rule checks.
+1. Validate the authored data, staging configuration, and required source files. In a Git checkout, reject tracked files covered by the project's `.gitignore` rules.
+2. Compile and run the native rule checks.
 3. Run version, counter, package, and build regression checks, including nonzero exits, missing outputs, timeout handling, and incomplete test reports.
 4. Check Unreal's normal Windows registry access and the installed engine version.
 5. Compile `StillAwakeEditor` using the engine's bundled .NET/UnrealBuildTool.
@@ -60,7 +60,11 @@ $build = Get-Content .\Builds\latest-development.json -Raw | ConvertFrom-Json
 & $build.executable
 ```
 
-Run directories are unique; previous builds remain available. The OS-held `Saved/build.lock` prevents overlapping pipelines and releases when the process ends. The file remaining on disk does not mean the project is locked. No build task uploads to Steam or publishes a release.
+Each full build uses a fresh run directory. After the packaged smoke test passes, the pipeline updates the pointer for that configuration and removes the previous verified player's `Windows` folder and matching staging files. Development and Shipping replace their own builds independently. Failed builds, editor builds and validation runs leave the current player in place.
+
+The pipeline preserves the old player's local `StillAwake/Saved` folder at `Builds/<old-run-id>/Saved/`. It keeps sibling archives and per-run reports. Copy a player you need to retain outside the build folder before rebuilding.
+
+The OS-held `Saved/build.lock` prevents overlapping pipelines and releases when the process ends. The file remaining on disk does not mean the project is locked. No build task uploads to Steam or publishes a release.
 
 ## Tool paths and troubleshooting
 

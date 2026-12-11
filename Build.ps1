@@ -141,6 +141,55 @@ function Assert-SmokeReport([string]$Path, $BuildInfo = $null) {
     }
 }
 
+function Update-LatestBuild([string]$ProjectRoot, [hashtable]$Pointer) {
+    $configuration = $Pointer.configuration
+    $latest = Join-Path $ProjectRoot "Builds/latest-$($configuration.ToLowerInvariant()).json"
+    $previous = $null
+    if (Test-Path -LiteralPath $latest) {
+        try { $previous = Get-Content -LiteralPath $latest -Raw | ConvertFrom-Json }
+        catch { Write-Warning "Cannot identify the previous build from $latest. Keeping its files." }
+    }
+    $Pointer | ConvertTo-Json | Set-Content -LiteralPath "$latest.tmp" -Encoding utf8
+    [IO.File]::Move("$latest.tmp", $latest, $true)
+
+    # Only retire a stamped player after its verified replacement is available.
+    $id = $previous.runId
+    if ($id -isnot [string] -or $id -cnotmatch '\A[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\z' -or
+        $id -eq $Pointer.runId -or $previous.configuration -ne $configuration) { return }
+    try {
+        $stamp = Join-Path $ProjectRoot "Builds/$id/Windows/StillAwake/build-info.json"
+        if (!(Test-Path -LiteralPath $stamp)) { return }
+        $identity = Get-Content -LiteralPath $stamp -Raw | ConvertFrom-Json
+        if ($identity.runId -cne $id -or $identity.configuration -ne $configuration) { return }
+
+        foreach ($base in @('Builds', 'Saved/StagedBuilds')) {
+            $path = Join-Path $ProjectRoot "$base/$id/Windows"
+            if (!(Test-Path -LiteralPath $path -PathType Container)) { continue }
+            $windows = Get-Item -LiteralPath $path
+            for ($dir = $windows; $dir.FullName -ne $ProjectRoot; $dir = $dir.Parent) {
+                if (!$dir -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    throw "Unsafe build path: $path"
+                }
+            }
+            # Development players can store user progress beside the runtime.
+            $saved = Join-Path $windows.FullName 'StillAwake/Saved'
+            if (Test-Path -LiteralPath $saved) {
+                $data = Get-Item -LiteralPath $saved -Force
+                if (($data.Attributes -bor $data.Parent.Attributes) -band [IO.FileAttributes]::ReparsePoint) {
+                    throw "Unsafe save path: $saved"
+                }
+                $data.MoveTo((Join-Path $windows.Parent.FullName 'Saved'))
+            }
+            Remove-Item -LiteralPath $windows.FullName -Recurse -Force
+            if (!(Get-ChildItem -LiteralPath $windows.Parent.FullName -Force)) {
+                [IO.Directory]::Delete($windows.Parent.FullName)
+            }
+        }
+    } catch {
+        Write-Warning "Could not finish removing build $id. $($_.Exception.Message)"
+    }
+}
+
 $projectRoot = $PSScriptRoot
 $project = Join-Path $projectRoot 'StillAwake.uproject'
 $runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -264,13 +313,11 @@ try {
         }
         $summary.executable = Join-Path $playerRoot 'StillAwake.exe'
         $summary.artifacts = @($playerRoot)
-        $latest = Join-Path $projectRoot "Builds/latest-$($Configuration.ToLowerInvariant()).json"
         $pointer = @{ executable = $summary.executable; configuration = $Configuration; version = $summary.version;
             buildNumber = $summary.buildNumber; buildVersion = $summary.buildVersion;
             report = "$logRoot/pipeline-result.json"; runId = $runId }
         if ($env:GITHUB_OUTPUT) { "artifact-directory=$playerRoot" | Add-Content -LiteralPath $env:GITHUB_OUTPUT }
-        $pointer | ConvertTo-Json | Set-Content -LiteralPath "$latest.tmp" -Encoding utf8
-        [IO.File]::Move("$latest.tmp", $latest, $true)
+        Update-LatestBuild $projectRoot $pointer
     }
     $summary.status = 'Passed'
     $resultCode = 0

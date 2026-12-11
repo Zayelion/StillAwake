@@ -40,7 +40,7 @@ This runs source/native/pipeline checks, compiles the editor, prepares content, 
 | `npm run build:editor` | Checks and editor compilation, without starting Unreal |
 | `npm test` | Source, native rule, and pipeline regression checks; no Unreal installation needed |
 
-Output goes to `Builds/<run-id>/Windows/StillAwake.exe`. Logs and `pipeline-result.json` go to `Saved/Pipeline/<run-id>/`. `Builds/latest-development.json` points to the last successful Development player; a failed run never updates it. Builds create no ZIPs and perform no uploads. Launch the printed executable for visual/audio playtesting.
+Output goes to `Builds/<run-id>/Windows/StillAwake.exe`. Logs and `pipeline-result.json` go to `Saved/Pipeline/<run-id>/`. A verified build replaces the previous player for its configuration. A failed build leaves that player available. Use `Builds/latest-development.json` to find the current Development player. Builds create no ZIPs and perform no uploads. Launch the printed executable for visual/audio playtesting.
 
 `ProjectVersion` in `Config/DefaultGame.ini` is validated as SemVer. Full builds receive a local sequential build number, recorded in the package and reports and shown on the intro/title screen, such as `v0.3.0 / Build 1`. See [Versions and build numbers](Documentation/Local-Build.md#versions-and-build-numbers) for the counter and release-version policy.
 
