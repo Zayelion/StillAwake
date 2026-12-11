@@ -22,7 +22,7 @@ Use current Unreal code and configuration when historical Unity documents disagr
 - Preserve save compatibility, stable content IDs, and deterministic seeded behavior when changing gameplay. Document intentional migrations.
 - Use Unreal Editor or the Unreal Python API for `.uasset` and `.umap` edits; never treat them as text. Preserve authored assets when running preparation tools.
 - Keep UTF-8 text intact. Treat player-facing wording as content, not incidental formatting.
-- Keep generated output in ignored build/cache folders. Retain source, configuration, content, and release templates in version control.
+- Never commit generated files. Keep binaries, intermediates, packages, caches, logs, test results and IDE output in ignored folders. Retain source, configuration, authored content and release templates in version control.
 - Never add credentials, Steam login state, private keys, the Steamworks SDK, or local `steam_appid.txt` files to commits.
 - Local builds and edits do not imply publishing. Uploads, branch promotion, and public releases must be within the user's requested scope.
 
@@ -32,7 +32,12 @@ Run `python Tools/Verify-Project.py` for content/configuration changes and `pwsh
 
 Use existing checks where they cover the change; add meaningful tests for new behavior. Do not claim a build or release succeeded based only on an exit code: verify its expected files and test reports. Report checks actually run, failures, and untested behavior.
 
-`npm run build` runs the root `Build.ps1` pipeline and produces a tested Development player. `npm test` runs checks without launching Unreal; `npm run build:editor` adds editor compilation. Keep stage failure propagation, the project lock, per-run output, and report verification intact. See `Documentation/Local-Build.md` for the current workflow; old build attempts in the runbook are historical evidence.
+`npm run build` runs the root `Build.ps1` pipeline and produces a tested Development player. Replace the previous player and staging files for the same configuration only after the new player passes verification and smoke testing. Preserve player saves, per-run reports, the project lock and failure handling. See `Documentation/Local-Build.md` for the current workflow.
+
+## Before pushing
+
+- Run `npm run build:editor` on the commit being pushed. A passing full build of that commit also qualifies. Confirm that `editor-compile` passed in the new `pipeline-result.json` and that `Binaries/Win64/UnrealEditor-StillAwake.dll` exists and is nonempty. Stop if compilation or verification fails. `npm test` alone does not compile Unreal.
+- Review the outgoing files for generated output. The source check rejects tracked paths covered by `.gitignore`. Keep generated files out of the commit and repeat the checks after changes.
 
 ## Steam preparation
 

@@ -1,9 +1,18 @@
 """Static validation; no Unreal installation or third-party Python packages needed."""
 import json
+import subprocess
 from math import isfinite
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
+if (root / '.git').exists():
+    ignored = subprocess.check_output(
+        ['git', 'ls-files', '--cached', '--ignored', '--exclude-per-directory=.gitignore'],
+        cwd=root, text=True,
+    )
+    if ignored:
+        raise RuntimeError(f'Remove generated or ignored files from the Git index:\n{ignored}')
+
 project = json.loads((root / 'StillAwake.uproject').read_text(encoding='utf-8-sig'))
 assert project['EngineAssociation'] == '5.8'
 content = json.loads((root / 'Content/Data/content.json').read_text(encoding='utf-8-sig'))

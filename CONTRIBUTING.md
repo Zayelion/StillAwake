@@ -28,7 +28,9 @@ Preserve existing save data when possible. Include an explicit version/migration
 
 For a release playtest, cover the title screen, clean and anomalous rounds, door decisions, reset, ending, pause, audio/settings, and save/reload. A successful compile or static check alone does not establish that the game runs. Preserve useful logs under `Saved/` and report blocked or unrun checks explicitly.
 
-Use `npm test` for source/native/pipeline checks, `npm run build:editor` for those checks plus editor compilation, and `npm run build` for a tested Development player. Use `npm run build:shipping` for release candidates. See [Local-Build.md](Documentation/Local-Build.md) for logs and troubleshooting. Headless smoke tests do not replace visual/audio playtesting.
+Before pushing, run `npm run build:editor` or a full build on the commit you plan to push. Check the new pipeline report for a passing `editor-compile` stage and verify that `Binaries/Win64/UnrealEditor-StillAwake.dll` is nonempty. Resolve failures before pushing. `npm test` runs the checks without compiling Unreal.
+
+Use `npm run build` for a tested Development player and `npm run build:shipping` for release candidates. See [Local-Build.md](Documentation/Local-Build.md) for logs and troubleshooting. Headless smoke tests do not replace visual/audio playtesting.
 
 ## Review information
 
@@ -36,7 +38,7 @@ Include the problem, resulting behavior, checks run, known limitations, and scre
 
 ## Source and release hygiene
 
-- Commit source, authored content, configuration, and `Build/Steam/*.example.vdf`. Keep generated binaries, caches, local packages, and Steam authentication state out of Git.
+- Commit source, authored content, configuration, and `Build/Steam/*.example.vdf`. Review the outgoing changes and exclude generated files and Steam authentication state. Source validation rejects tracked files that match the project's `.gitignore` rules.
 - Track source artwork and its imported Unreal assets directly in Git. Content preparation uses the PNGs in `Content/Art/`, and the game loads the textures in `Content/StillAwake/Art/`.
 - Add asset origin, license, and required credit information with new third-party assets. Do not assign a license to someone else's work.
 - Keep `ProjectVersion` in `Config/DefaultGame.ini` and release notes consistent when preparing a release. Tag the tested source version after Git is configured.

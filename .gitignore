@@ -4,6 +4,7 @@
 ### UnrealEngine ###
 # Visual Studio 2015 user specific files
 .vs/
+/.vsconfig
 .tmp/
 
 # Compiled Object files
@@ -11,6 +12,9 @@
 *.lo
 *.o
 *.obj
+*.pdb
+*.exp
+*.log
 /Artifacts
 /Builds
 /Intermediate
@@ -43,6 +47,7 @@
 *.xcodeproj
 *.xcworkspace
 *.sln
+*.slnx
 *.suo
 *.opensdf
 *.sdf
