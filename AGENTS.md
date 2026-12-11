@@ -2,7 +2,7 @@
 
 ## Project
 
-Still Awake is a native Unreal Engine C++ game for Windows, with Steam distribution planned. Work in this project directory. The active project is `StillAwake.uproject`; its engine association is 5.8. Read `README.md` and `CONTRIBUTING.md` before changing the project.
+Still Awake is a native Unreal Engine C++ game for Windows, with Steam distribution planned. Work in this project directory. Build `StillAwake.uproject` with Unreal Engine 5.8.4. Keep its launcher association at `5.8`. Read `README.md` and `CONTRIBUTING.md` before changing the project.
 
 ## Sources of truth
 

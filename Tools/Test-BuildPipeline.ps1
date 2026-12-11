@@ -56,12 +56,15 @@ Expect-Failure {
 $tokens=$null;$parseErrors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Build.ps1'),[ref]$tokens,[ref]$parseErrors)
 Check (!$parseErrors) 'Build script parses'
-foreach($name in @('Quote-PS','ConvertTo-UnrealCommandLine','Invoke-Step','Assert-AutomationReport','Assert-SmokeReport')){
+foreach($name in @('Quote-PS','ConvertTo-UnrealCommandLine','Invoke-Step','Assert-AutomationReport','Assert-SmokeReport','Assert-EngineVersion')){
     $node=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if(!$node){throw "Missing production function: $name"}
     . ([scriptblock]::Create($node.Extent.Text))
 }
 $projectRoot=$root
+Assert-EngineVersion '5.8.4'
+Check $true 'Unreal 5.8.4 is supported'
+Expect-Failure { Assert-EngineVersion '5.8.2' } 'Unreal 5.8.4 is required'
 # UAT trims terminal quotes from pass-through arguments before appending its flags.
 foreach($name in @('ubtArgs','cookerArgs')){
     $node=$ast.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and

@@ -2,11 +2,11 @@
 
 A first-person psychological horror game built in native Unreal Engine C++. Inspect both floors and mark suspected anomalies with Fix it stickers, then return to bed. Your inspection affects the next sleep sequence. Complete three inspection and sleep cycles to reach the ending.
 
-The current prototype is **0.3.0**, targeting **Windows x64** with **Unreal Engine 5.8**. The existing build notes pin **5.8.2**. Steam distribution is planned; this repository contains preparation templates, not a published Steam release.
+The current prototype is **0.3.0**, targeting **Windows x64** with **Unreal Engine 5.8.4**. Steam distribution is planned. This repository contains preparation templates.
 
 ## Requirements
 
-- Unreal Engine 5.8.2 with Windows development support.
+- Unreal Engine 5.8.4 with Windows development support.
 - Visual Studio C++ build tools and Windows SDK compatible with that engine; install the Game development with C++ workload.
 - Python 3.11+ for the local verification and packaging helpers.
 - PowerShell 7 for the native rule checks.

@@ -110,6 +110,10 @@ function Invoke-Step {
     }
 }
 
+function Assert-EngineVersion([string]$Version) {
+    if ($Version -ne '5.8.4') { throw "Unreal 5.8.4 is required; found $Version." }
+}
+
 function Assert-AutomationReport([string]$Path) {
     if (!(Test-Path -LiteralPath $Path)) { throw 'Unreal automation report is missing.' }
     $report = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
@@ -184,7 +188,7 @@ try {
         $EngineRoot = (Resolve-Path -LiteralPath $EngineRoot).Path
         $engine = Get-Content (Join-Path $EngineRoot 'Engine/Build/Build.version') -Raw | ConvertFrom-Json
         $summary.engineVersion = "$($engine.MajorVersion).$($engine.MinorVersion).$($engine.PatchVersion)"
-        if ($summary.engineVersion -ne '5.8.2') { throw "Unreal 5.8.2 is required; found $($summary.engineVersion)." }
+        Assert-EngineVersion $summary.engineVersion
         $uatHost = Join-Path $EngineRoot 'Engine/Binaries/ThirdParty/DotNet/10.0/win-x64/dotnet.exe'
         $ubt = Join-Path $EngineRoot 'Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll'
         $uat = Join-Path $EngineRoot 'Engine/Binaries/DotNET/AutomationTool/AutomationTool.dll'

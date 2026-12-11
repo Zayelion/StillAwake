@@ -6,7 +6,7 @@ From the project root:
 npm run build
 ```
 
-This produces a **Development** Windows x64 player for dev testing. No npm installation step is needed: the Node wrapper uses only built-in modules and starts PowerShell 7. Requirements are Unreal Engine **5.8.2**, Visual Studio C++ build tools, the Windows SDK, and Python 3.11+. Close Unreal Editor in the current Windows session before building; the pipeline does not close it for you.
+This produces a **Development** Windows x64 player for dev testing. The Node wrapper uses only built-in modules and starts PowerShell 7 without an npm install step. Requirements are Unreal Engine **5.8.4**, Visual Studio C++ build tools, the Windows SDK, and Python 3.11+. Close Unreal Editor in the current Windows session before building.
 
 ## Commands
 

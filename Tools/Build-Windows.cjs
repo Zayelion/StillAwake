@@ -28,7 +28,7 @@ function findPowerShell() {
 
 try {
   if (process.platform !== 'win32') {
-    throw new Error('This command builds the Windows game and must run on Windows with Unreal Engine 5.8.2 installed.');
+    throw new Error('Run this command on Windows with Unreal Engine 5.8.4 installed.');
   }
   const options = process.argv.slice(2);
   const presets = {
