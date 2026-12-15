@@ -73,7 +73,9 @@ $old=@{configuration='Development';runId='20261201-110000-11111111'}
 $new=@{configuration='Development';runId='20261202-110000-22222222'}
 $shipping=@{configuration='Shipping';runId='20261201-110000-33333333'}
 foreach($build in @($old,$new,$shipping)){
-    $player=Join-Path $fixture "Builds/$($build.runId)/Windows/StillAwake"
+    $base='Saved/Packages'
+    if ($build -eq $old) { $base='Builds' }
+    $player=Join-Path $fixture "$base/$($build.runId)/Windows/StillAwake"
     New-Item -ItemType Directory -Path $player -Force | Out-Null
     $build | ConvertTo-Json | Set-Content -LiteralPath "$player/build-info.json"
 }
@@ -84,30 +86,49 @@ New-Item -ItemType Directory -Path "$staged/Windows" -Force | Out-Null
 New-Item -ItemType Directory -Path "$previous/Windows/StillAwake/Saved/SaveGames" -Force | Out-Null
 Set-Content -LiteralPath "$previous/Windows/StillAwake/Saved/SaveGames/StillAwakeProgress.sav" -Value 'progress'
 Set-Content -LiteralPath "$previous/archive.zip" -Value 'preserve'
-Update-LatestBuild $fixture $old
-Update-LatestBuild $fixture $shipping
+function Publish-Fixture($Build) {
+    $candidate = Join-Path $fixture 'candidate.exe'
+    Set-Content -LiteralPath $candidate -Value $Build.runId
+    Update-LatestBuild $fixture $Build $candidate
+}
+Publish-Fixture $old
+Publish-Fixture $shipping
+$exe=Join-Path $fixture 'Builds/Development/StillAwake.exe'
+Check ((Get-Content $exe) -eq $old.runId) 'First build publishes the Development executable'
+$handle=[IO.File]::Open($exe,'Open','Read','Read')
+$blocked=$false
+try { Publish-Fixture $new }
+catch { $blocked=$true }
+finally { $handle.Dispose() }
+Check ($blocked -and (Get-Content $exe) -eq $old.runId -and (Get-Content $latest -Raw | ConvertFrom-Json).runId -eq $old.runId) 'Locked player keeps the prior executable and pointer'
 $handle=[IO.File]::Open($latest,'Open','Read','Read')
 $blocked=$false
-try { Update-LatestBuild $fixture $new }
+try { Publish-Fixture $new }
 catch { $blocked=$true }
 finally { $handle.Dispose() }
 Check ($blocked -and (Get-Content $latest -Raw | ConvertFrom-Json).runId -eq $old.runId) 'Failed replacement keeps the old pointer'
+Check ((Get-Content $exe) -eq $old.runId) 'Pointer failure rolls the executable back'
 Check ((Test-Path "$previous/Windows") -and (Test-Path "$staged/Windows")) 'Failed replacement keeps prior files'
-Update-LatestBuild $fixture $new
+Publish-Fixture $new
+Check ((Get-Content $exe) -eq $new.runId -and @(Get-ChildItem (Split-Path $exe)).Count -eq 1) 'Only the replacement executable is published'
+Check ((Get-Content $latest -Raw | ConvertFrom-Json).executable -eq $exe) 'Latest points to the standalone executable'
+Check ((Get-Content "$fixture/Builds/Shipping/StillAwake.exe") -eq $shipping.runId) 'Shipping executable stays independent'
 Check ((Get-Content $latest -Raw | ConvertFrom-Json).runId -eq $new.runId) 'Successful build updates the pointer'
 Check (!(Test-Path "$previous/Windows") -and !(Test-Path $staged)) 'Replaced player and staging files are removed'
 Check (Test-Path "$previous/archive.zip") 'Manual archives survive replacement'
 Check ((Get-Content -LiteralPath "$previous/Saved/SaveGames/StillAwakeProgress.sav") -eq 'progress') 'Player saves survive replacement'
-Update-LatestBuild $fixture $new
-Check (Test-Path "$fixture/Builds/$($new.runId)/Windows") 'Current player survives repeat publication'
+Publish-Fixture $new
+Check (Test-Path "$fixture/Saved/Packages/$($new.runId)/Windows") 'Current player survives repeat publication'
 @{configuration='Development';runId=$shipping.runId} | ConvertTo-Json | Set-Content -LiteralPath $latest
-Update-LatestBuild $fixture $new
-Check (Test-Path "$fixture/Builds/$($shipping.runId)/Windows") 'Development never removes Shipping'
+Publish-Fixture $new
+Check (Test-Path "$fixture/Saved/Packages/$($shipping.runId)/Windows") 'Development never removes Shipping'
 @{configuration='Development';runId='../outside'} | ConvertTo-Json | Set-Content -LiteralPath $latest
 New-Item -ItemType Directory -Path "$fixture/outside/Windows/StillAwake" -Force | Out-Null
 Copy-Item -LiteralPath $latest -Destination "$fixture/outside/Windows/StillAwake/build-info.json"
-Update-LatestBuild $fixture $new
+Publish-Fixture $new
 Check (Test-Path "$fixture/outside/Windows") 'A malformed pointer cannot redirect cleanup'
+Publish-Fixture $old
+Check (!(Test-Path "$fixture/Saved/Packages/$($new.runId)/Windows")) 'Next build retires the previous private package'
 # UAT trims terminal quotes from pass-through arguments before appending its flags.
 foreach($name in @('ubtArgs','cookerArgs')){
     $node=$ast.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and

@@ -141,28 +141,48 @@ function Assert-SmokeReport([string]$Path, $BuildInfo = $null) {
     }
 }
 
-function Update-LatestBuild([string]$ProjectRoot, [hashtable]$Pointer) {
+function Update-LatestBuild([string]$ProjectRoot, [hashtable]$Pointer, [string]$Candidate) {
     $configuration = $Pointer.configuration
     $latest = Join-Path $ProjectRoot "Builds/latest-$($configuration.ToLowerInvariant()).json"
+    $destination = Join-Path $ProjectRoot "Builds/$configuration/StillAwake.exe"
+    New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
+    $Pointer.executable = $destination
     $previous = $null
     if (Test-Path -LiteralPath $latest) {
         try { $previous = Get-Content -LiteralPath $latest -Raw | ConvertFrom-Json }
         catch { Write-Warning "Cannot identify the previous build from $latest. Keeping its files." }
     }
     $Pointer | ConvertTo-Json | Set-Content -LiteralPath "$latest.tmp" -Encoding utf8
-    [IO.File]::Move("$latest.tmp", $latest, $true)
+    # Publish on the same volume. Roll back the executable if the pointer is locked.
+    $backup = "$Candidate.previous"
+    $replace = [IO.File]::Exists($destination)
+    if ($replace) { [IO.File]::Replace($Candidate, $destination, $backup) }
+    if (!$replace) { [IO.File]::Move($Candidate, $destination) }
+    try {
+        [IO.File]::Move("$latest.tmp", $latest, $true)
+    } catch {
+        if ($replace) { [IO.File]::Replace($backup, $destination, $Candidate) }
+        if (!$replace) { [IO.File]::Move($destination, $Candidate) }
+        throw
+    }
+    if ($replace) {
+        try { [IO.File]::Delete($backup) }
+        catch { Write-Warning "Could not remove old executable from $backup." }
+    }
 
     # Only retire a stamped player after its verified replacement is available.
     $id = $previous.runId
     if ($id -isnot [string] -or $id -cnotmatch '\A[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\z' -or
         $id -eq $Pointer.runId -or $previous.configuration -ne $configuration) { return }
     try {
-        $stamp = Join-Path $ProjectRoot "Builds/$id/Windows/StillAwake/build-info.json"
+        $packages = 'Saved/Packages'
+        if (!(Test-Path -LiteralPath "$ProjectRoot/$packages/$id/Windows")) { $packages = 'Builds' }
+        $stamp = Join-Path $ProjectRoot "$packages/$id/Windows/StillAwake/build-info.json"
         if (!(Test-Path -LiteralPath $stamp)) { return }
         $identity = Get-Content -LiteralPath $stamp -Raw | ConvertFrom-Json
         if ($identity.runId -cne $id -or $identity.configuration -ne $configuration) { return }
 
-        foreach ($base in @('Builds', 'Saved/StagedBuilds')) {
+        foreach ($base in @($packages, 'Saved/StagedBuilds')) {
             $path = Join-Path $ProjectRoot "$base/$id/Windows"
             if (!(Test-Path -LiteralPath $path -PathType Container)) { continue }
             $windows = Get-Item -LiteralPath $path
@@ -194,7 +214,7 @@ $projectRoot = $PSScriptRoot
 $project = Join-Path $projectRoot 'StillAwake.uproject'
 $runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $logRoot = Join-Path $projectRoot "Saved/Pipeline/$runId"
-$buildRoot = Join-Path $projectRoot "Builds/$runId"
+$buildRoot = Join-Path $projectRoot "Saved/Packages/$runId"
 $playerRoot = Join-Path $buildRoot 'Windows'
 $summary = [ordered]@{
     runId = $runId; task = $Task; configuration = $Configuration; status = 'Running'
@@ -303,21 +323,23 @@ try {
             buildVersion = $summary.buildVersion; runId = $runId; configuration = $Configuration }
         $buildInfo | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $playerRoot 'StillAwake/build-info.json') -Encoding utf8
         Invoke-Step 'verify-player' $pythonExe @((Join-Path $projectRoot 'Tools/Package.py'), 'verify-player', $playerRoot)
+        $candidate = Join-Path $buildRoot 'StillAwake.exe'
+        Invoke-Step 'bundle-player' $pythonExe @((Join-Path $projectRoot 'Tools/Package.py'), 'executable', $playerRoot, $candidate)
         $smoke = Join-Path $logRoot 'packaged-smoke.json'
-        # Use the runtime executable so the pipeline owns the process and its exit code.
-        $runtimeName = if ($Configuration -eq 'Shipping') { 'StillAwake-Win64-Shipping.exe' } else { 'StillAwake.exe' }
-        $runtime = Join-Path $playerRoot "StillAwake/Binaries/Win64/$runtimeName"
-        Invoke-Step 'packaged-smoke' $runtime @('-SmokeTest', '-Seed=1926', '-nullrhi', '-nosound', '-unattended',
+        Invoke-Step 'packaged-smoke' $candidate @('-SmokeTest', '-Seed=1926', '-nullrhi', '-nosound', '-unattended',
             "-SmokeReport=$smoke", "-UserDir=$logRoot/PackagedTestUser", "-AbsLog=$logRoot/PackagedSmoke.log") -UnrealArguments -Verify {
             Assert-SmokeReport $smoke $buildInfo
         }
-        $summary.executable = Join-Path $playerRoot 'StillAwake.exe'
-        $summary.artifacts = @($playerRoot)
-        $pointer = @{ executable = $summary.executable; configuration = $Configuration; version = $summary.version;
+        $pointer = @{ configuration = $Configuration; version = $summary.version;
             buildNumber = $summary.buildNumber; buildVersion = $summary.buildVersion;
             report = "$logRoot/pipeline-result.json"; runId = $runId }
-        if ($env:GITHUB_OUTPUT) { "artifact-directory=$playerRoot" | Add-Content -LiteralPath $env:GITHUB_OUTPUT }
-        Update-LatestBuild $projectRoot $pointer
+        if ($env:GITHUB_OUTPUT) {
+            $artifact = Join-Path $projectRoot "Builds/$Configuration/StillAwake.exe"
+            "artifact-file=$artifact" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+        }
+        Update-LatestBuild $projectRoot $pointer $candidate
+        $summary.executable = $pointer.executable
+        $summary.artifacts = @($pointer.executable)
     }
     $summary.status = 'Passed'
     $resultCode = 0

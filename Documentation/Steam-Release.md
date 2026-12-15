@@ -4,7 +4,7 @@ This is preparation for a future **Windows x64** release. No Still Awake AppID o
 
 ## Prepare the game
 
-1. Run `npm run build:shipping` using the [local pipeline](Local-Build.md) for a tested Shipping package. Use its printed output path as the SteamPipe content root. The remaining steps describe the equivalent manual editor workflow.
+1. Run `npm run build:shipping` using the [local pipeline](Local-Build.md) for a tested Shipping package. The printed path points to the standalone executable. For SteamPipe, read `runId` from `Builds/latest-shipping.json` and use the unpacked package at `Saved/Packages/<run-id>/Windows/` as the content root. The remaining steps describe the equivalent manual editor workflow.
 2. In Unreal Editor, select **Shipping** for Windows packaging. `DefaultGame.ini` currently defaults to Development; explicitly change the configuration for the release candidate. Preserve the House map, runtime-loaded shapes/fonts, and the staged `Content/Data` directory.
 3. Package into a new, empty output directory under `Builds/`. The example below assumes the finished player is in `Builds/Steam/Windows`. Use the actual output location if different.
 4. Verify the package, then launch `StillAwake.exe` and exercise the release playtest in [CONTRIBUTING.md](../CONTRIBUTING.md).

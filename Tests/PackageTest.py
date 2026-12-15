@@ -1,5 +1,6 @@
 """Exercise packaged build identity through the actual packaging CLI."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -122,6 +123,42 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         with zipfile.ZipFile(output) as archive:
             self.assertEqual(json.loads(archive.read('StillAwake/build-info.json')), self.identity)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows executable')
+    def test_runs_standalone_and_passes_through_exit_status(self):
+        with tempfile.TemporaryDirectory(dir=self.player.parent) as directory:
+            work = Path(directory)
+            stub = work / 'Fixture.cs'
+            stub.write_text('''
+using System.IO;
+class Fixture {
+    static int Main(string[] args) {
+        if (args[0] != "-SaveToUserDir" || args[1] != "-unattended") return 1;
+        if (File.Exists("private.pdb") || File.Exists("game.log") || Directory.Exists("StillAwake/Saved")) return 2;
+        File.Copy("StillAwake/build-info.json", args[2]);
+        return 37;
+    }
+}
+''', encoding='utf-8')
+            compiler = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+            subprocess.run([compiler, '/nologo', '/target:winexe', '/out:StillAwake.exe', stub],
+                           cwd=self.player, check=True)
+            for name in ('private.pdb', 'game.log', 'StillAwake/Saved/SaveGames/progress.sav'):
+                path = self.player / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'private')
+
+            single = work / 'empty folder' / 'Still Awake.exe'
+            subprocess.run([sys.executable, TOOL, 'executable', self.player, single], check=True)
+            temp = work / 'unpack'
+            temp.mkdir()
+            stamp = work / 'returned stamp.json'
+            result = subprocess.run([single, '-unattended', stamp], cwd=single.parent, timeout=30,
+                                    env=dict(os.environ, TEMP=str(temp), TMP=str(temp)))
+            self.assertEqual(result.returncode, 37)
+            self.assertEqual(json.loads(stamp.read_text(encoding='utf-8-sig')), self.identity)
+            self.assertEqual(list(single.parent.iterdir()), [single])
+            self.assertFalse(list(temp.glob('StillAwake-*')))
 
 
 if __name__ == '__main__':

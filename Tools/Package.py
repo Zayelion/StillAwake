@@ -1,7 +1,10 @@
-"""Verify a local player, or explicitly create a source/player ZIP with a checksum."""
+"""Verify a player, bundle a Windows executable or create a source/player ZIP."""
 import hashlib
 import json
+import os
+import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -34,6 +37,31 @@ def verify_player(source):
     assert identity['configuration'] in {'Development', 'Shipping'}, 'Invalid build configuration'
 
 
+def build_executable(source, output):
+    verify_player(source)
+    if output.is_relative_to(source) or output.exists() or output.suffix.lower() != '.exe':
+        raise ValueError('Expected a new executable path outside the staged player')
+    compiler = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as work:
+        payload = Path(work) / 'Player.zip'
+        with zipfile.ZipFile(payload, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+            for path in sorted(source.rglob('*')):
+                relative = path.relative_to(source)
+                if path.is_file() and 'Saved' not in relative.parts and path.suffix.lower() not in {'.pdb', '.log'}:
+                    archive.write(path, relative.as_posix())
+        with zipfile.ZipFile(payload) as archive:
+            if archive.testzip() is not None:
+                raise ValueError('Corrupt player payload')
+        subprocess.run([
+            compiler, '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
+            '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
+            '/resource:Player.zip,Player.zip', '/out:StillAwake.exe', Path(__file__).resolve().with_name('Player.cs'),
+        ], cwd=work, check=True)
+        (Path(work) / 'StillAwake.exe').rename(output)
+    print(f'Bundled {output.stat().st_size:,} bytes in {output}')
+
+
 mode, source, *outputs = sys.argv[1:]
 source = Path(source).resolve()
 if mode == 'verify-player':
@@ -41,8 +69,11 @@ if mode == 'verify-player':
     verify_player(source)
     print(f'PASS: local Windows player and required runtime files; {source / "StillAwake.exe"}')
     sys.exit(0)
-assert len(outputs) == 1, 'source/player requires an output ZIP path'
+assert len(outputs) == 1, 'Expected one output path'
 output = Path(outputs[0]).resolve()
+if mode == 'executable':
+    build_executable(source, output)
+    sys.exit(0)
 if mode == 'source':
     allowed = {'Source', 'Config', 'Content', 'Tools', 'Tests', 'Documentation', '.github'}
     paths = [p for p in source.rglob('*') if p.is_file() and (p.relative_to(source).parts[0] in allowed or (p.parent == source and (p.suffix in {'.uproject','.ps1','.md'} or p.name in {'.gitignore','.clang-format'}))) and '__pycache__' not in p.parts]

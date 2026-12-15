@@ -18,7 +18,7 @@ This produces a **Development** Windows x64 player for dev testing. The Node wra
 | `npm test` | Source validation, native C++ rules, and build pipeline regression checks |
 | `pwsh -NoProfile -File .\Build.ps1 -Task Test` | Validation, editor compilation, preparation, automation, and editor traversal tests |
 
-The PowerShell equivalent of the default command is `pwsh -NoProfile -File .\Build.ps1`. `-Task Validate`, `-Task Compile`, and `-Configuration Shipping` correspond to the other npm commands. `-Task Editor` aliases compile-only work. The historical `-SkipZip` flag is accepted for compatibility; all tasks now produce local folders and never create ZIPs.
+The PowerShell equivalent of the default command is `pwsh -NoProfile -File .\Build.ps1`. `-Task Validate`, `-Task Compile`, and `-Configuration Shipping` correspond to the other npm commands. `-Task Editor` aliases compile-only work. The historical `-SkipZip` flag is accepted for compatibility. Full builds embed the compressed player in one executable using the Windows .NET Framework 4.x compiler.
 
 ## Full build stages
 
@@ -31,17 +31,18 @@ The PowerShell equivalent of the default command is `pwsh -NoProfile -File .\Bui
 7. Run the `StillAwake` automation group and verify the rules, authored content, and build identity tests in its JSON report.
 8. Run the editor's headless physical traversal smoke test and require at least 44 passing checks.
 9. Build, cook, stage, and archive the Windows player using AutomationTool.
-10. Verify required runtime files, then run the packaged runtime's headless smoke test.
+10. Verify the runtime files and package stamp. Embed the launcher, game, content and dependencies in a Windows x64 executable. Leave debug symbols, logs and saved data out of the bundle.
+11. Run the new executable with an isolated user directory. Check its exit code, smoke results and build identity before replacing the published file.
 
 The pipeline exits nonzero on failure and never declares an unverified player successful. The smoke tests use the separate `StillAwakeSmoke` save slot. They do not establish visual quality, audio correctness, Steam integration, or human playtest acceptance.
 
 ## Outputs
 
-- `Builds/<run-id>/Windows/StillAwake.exe`: launcher printed only after the full build passes. Keep its adjacent folders/files.
+- `Builds/Development/StillAwake.exe` and `Builds/Shipping/StillAwake.exe` are the stable outputs. Copy the single executable for the configuration you need. The GitHub player artifact contains that file.
 - `Saved/Pipeline/<run-id>/pipeline-result.json`: status, version/configuration, stage exit codes, durations, errors, and successful output paths.
 - The same log directory contains per-stage stdout/stderr, Unreal logs, automation JSON, and smoke results.
 - `Builds/latest-development.json` or `latest-shipping.json`: pointer to the last verified player for that configuration. Failed runs do not replace it.
-- `Builds/<run-id>/Windows/StillAwake/build-info.json`: the packaged version, build number, full SemVer build identity, run ID, and configuration. Keep this file with the player.
+- `Saved/Packages/<run-id>/Windows/` holds the unpacked Unreal package for Steam preparation and private symbols. The embedded `StillAwake/build-info.json` records the version, build number, full SemVer identity, run ID and configuration.
 
 ## Versions and build numbers
 
@@ -60,9 +61,11 @@ $build = Get-Content .\Builds\latest-development.json -Raw | ConvertFrom-Json
 & $build.executable
 ```
 
-Each full build uses a fresh run directory. After the packaged smoke test passes, the pipeline updates the pointer for that configuration and removes the previous verified player's `Windows` folder and matching staging files. Development and Shipping replace their own builds independently. Failed builds, editor builds and validation runs leave the current player in place.
+Close the running player before rebuilding. Each full build uses a fresh run directory. After smoke testing, the pipeline replaces the executable and updates its latest-build pointer. If the executable is locked, the previous version stays in place. If the pointer update fails, the pipeline restores the previous executable. It retires the previous verified package and matching staging files after publication. Development and Shipping replace their own builds independently. Editor builds and validation runs leave the current player in place.
 
-The pipeline preserves the old player's local `StillAwake/Saved` folder at `Builds/<old-run-id>/Saved/`. It keeps sibling archives and per-run reports. Copy a player you need to retain outside the build folder before rebuilding.
+The executable requires Windows x64 with .NET Framework 4.8 and the normal Unreal prerequisites. It extracts the game to a unique folder under `%TEMP%` on each launch. Allow space for the uncompressed package. The launcher waits for Unreal to exit and then deletes that folder. A forced shutdown can leave temporary files.
+
+The launcher passes `-SaveToUserDir` so saves and settings survive replacement under `%LOCALAPPDATA%\StillAwake\Saved`. An explicit `-UserDir` overrides this location for tests. The pipeline preserves legacy per-build saves at `Builds/<old-run-id>/Saved/` and keeps sibling archives and per-run reports. Copy any version you need to retain outside the build folder before rebuilding.
 
 The OS-held `Saved/build.lock` prevents overlapping pipelines and releases when the process ends. The file remaining on disk does not mean the project is locked. No build task uploads to Steam or publishes a release.
 
