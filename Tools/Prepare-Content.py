@@ -20,7 +20,7 @@ if not unreal.EditorAssetLibrary.does_asset_exist(material_path):
         raise RuntimeError('Could not save M_House material')
 
 
-def prepare_texture(name, filename, ui=False):
+def prepare_texture(name, filename, ui=False, resolution=1024):
     folder = '/Game/StillAwake/Art'
     path = f'{folder}/{name}'
     content = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()))
@@ -61,8 +61,8 @@ def prepare_texture(name, filename, ui=False):
     if not ui:
         texture.set_editor_properties({
             'power_of_two_mode': unreal.TexturePowerOfTwoSetting.RESIZE_TO_SPECIFIC_RESOLUTION,
-            'resize_during_build_x': 1024,
-            'resize_during_build_y': 1024,
+            'resize_during_build_x': resolution,
+            'resize_during_build_y': resolution,
             'mip_gen_settings': unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE,
         })
     if not unreal.EditorAssetLibrary.save_loaded_asset(texture):
@@ -124,11 +124,11 @@ struct SurfaceProjection
         // Mirror at tile edges and keep bilinear taps inside the selected atlas cell.
         float2 Mirrored = 1 - abs(frac(Point * .5) * 2 - 1);
         float2 UV = (Cell.xy + lerp(.08, .92, Mirrored)) * .25;
-        float Footprint = max(length(ddx(Point)), length(ddy(Point))) * (256 * .84);
+        float Footprint = max(length(ddx(Point)), length(ddy(Point))) * (512 * .84);
         float Mip = log2(max(1, Footprint));
-        float3 RGB = Image.SampleLevel(ImageSampler, UV, min(Mip, 4)).rgb;
+        float3 RGB = Image.SampleLevel(ImageSampler, UV, min(Mip, 5)).rgb;
         float Luma = sqrt(dot(RGB, float3(.2126, .7152, .0722)));
-        return (Luma - Cell.z) * saturate(5.5 - Mip);
+        return (Luma - Cell.z) * saturate(6.5 - Mip);
     }
 };
 SurfaceProjection Projection;
@@ -155,6 +155,19 @@ return saturate(Color.rgb * (1 + Strength * clamp(3.4 * dot(Grain, Weights), -.7
         raise RuntimeError('Could not save M_HouseTextured material')
 
 
+def prepare_print(name, texture, output):
+    if unreal.EditorAssetLibrary.does_asset_exist('/Game/StillAwake/Art/' + name):
+        return
+    material = tools.create_asset(name, '/Game/StillAwake/Art', unreal.Material, unreal.MaterialFactoryNew())
+    edit = unreal.MaterialEditingLibrary
+    photo = edit.create_material_expression(material, unreal.MaterialExpressionTextureSampleParameter2D, -360, 0)
+    photo.set_editor_properties({'parameter_name': 'Photo', 'texture': texture})
+    edit.connect_material_property(photo, 'RGB', output)
+    edit.recompile_material(material)
+    if not unreal.EditorAssetLibrary.save_loaded_asset(material):
+        raise RuntimeError(f'Could not save {name}')
+
+
 def prepare_map():
     map_path = '/Game/StillAwake/Maps/House'
     if unreal.EditorAssetLibrary.does_asset_exist(map_path):
@@ -170,8 +183,11 @@ def prepare_map():
 
 
 if __name__ == '__main__':
-    prepare_textured_material(prepare_texture('T_HouseSurfaces', 'HouseSurfaces.png'))
+    prepare_textured_material(prepare_texture('T_HouseSurfaces', 'HouseSurfaces.png', resolution=2048))
     prepare_texture('T_PeripheralHorrors', 'PeripheralHorrors.png', ui=True)
+    prepare_print('M_Family', prepare_texture('T_Family', 'Family.png', ui=True), unreal.MaterialProperty.MP_BASE_COLOR)
+    prepare_texture('T_FamilyLake', 'FamilyLake.png', ui=True)
+    prepare_texture('T_FamilyMorning', 'FamilyMorning.png', ui=True)
     prepare_closet_presence = run_path(str(Path(__file__).with_name('PrepareClosetPresence.py')))['prepare_closet_presence']
     prepare_closet_presence(tools)
     prepare_map()
