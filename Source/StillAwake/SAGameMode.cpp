@@ -27,11 +27,11 @@ struct FCheckpoint
 const FCheckpoint Checkpoints[] = {
     {{150, 0, 88}, TEXT("Walk through the front foyer.")},
     {{935, 235, 88}, TEXT("Check the television in the two-story family room.")},
-    {{850, -135, 88}, TEXT("Check the kitchen across from the family room.")},
+    {{890, -60, 88}, TEXT("Check the kitchen across from the family room.")},
     {{603, 5, 430}, TEXT("Take the main stairs beside the foyer to the upper landing.")},
     {{800, 0, 430}, TEXT("Follow the gallery overlooking the family room.")},
-    {{180, -5, 430}, TEXT("Check the shared bathroom between the front bedrooms.")},
-    {{265, -245, 430}, TEXT("Check the child's bedroom at the front of the house.")},
+    {{180, -5, 430}, TEXT("Check the bathroom off the upstairs landing.")},
+    {{360, -145, 430}, TEXT("Check the desk on the upstairs landing.")},
     {{830, -262, 430}, TEXT("Check the bathroom off the main bedroom.")},
 };
 
@@ -91,6 +91,15 @@ void ASAGameMode::BeginPlay()
     }
     House = GetWorld()->SpawnActor<ASAHouse>();
     House->Build();
+    for (const auto &Pair : Content.Chores)
+    {
+        if (House->Props.Contains(Pair.Key) || Pair.Key.StartsWith(TEXT("clean.")))
+            continue;
+        Failure = TEXT("Missing chore target: ") + Pair.Key;
+        Stage = ESAStage::Error;
+        CaptureMouse(false);
+        return;
+    }
     ShadowEyes = GetWorld()->SpawnActor<ASAShadowEyes>();
     for (const auto &A : Content.Anomalies)
     {
@@ -112,6 +121,13 @@ void ASAGameMode::BeginPlay()
         }
         Inspectables.Add(Id);
     }
+    CaptureMouse(false);
+}
+
+void ASAGameMode::AcknowledgeNote()
+{
+    if (Stage != ESAStage::PlayerNote)
+        return;
     Audio = NewObject<USAAudio>(this);
     AddInstanceComponent(Audio);
     Audio->RegisterComponent();
@@ -146,6 +162,11 @@ void ASAGameMode::CaptureMouse(bool Capture)
 
 void ASAGameMode::Title()
 {
+    Delivery.Reset();
+    ActiveTask = INDEX_NONE;
+    Story = {};
+    View = ESAView::None;
+    FocusTime = Fade = 0;
     Stage = ESAStage::Menu;
     bSettings = bJournal = bNewspaper = false;
     Cycle = 0;
@@ -169,6 +190,18 @@ void ASAGameMode::Title()
 
 void ASAGameMode::NewGame()
 {
+    uint32 Seed = FPlatformTime::Cycles();
+    FParse::Value(FCommandLine::Get(), TEXT("Seed="), Seed);
+    RunSeed = Seed;
+    Rotation = SA::PlanChores(Seed);
+    BeginDay(1);
+}
+
+void ASAGameMode::StartInspections()
+{
+    Delivery.Reset();
+    ActiveTask = INDEX_NONE;
+    Story = {};
     Cycle = 0;
     HuntResult = {};
     BeginHunt();
@@ -176,7 +209,12 @@ void ASAGameMode::NewGame()
 
 void ASAGameMode::Restart()
 {
-    NewGame();
+    if (Story.Day)
+    {
+        NewGame();
+        return;
+    }
+    StartInspections();
 }
 
 void ASAGameMode::BeginHunt()
@@ -244,7 +282,7 @@ void ASAGameMode::ApplyAnomaly(int Index)
 
 void ASAGameMode::ObserveMovement(const FVector &Position)
 {
-    if (!CanMove())
+    if (!CanMove() || Story.Day)
         return;
     for (int I = 0; I < UE_ARRAY_COUNT(Checkpoints); ++I)
     {
@@ -281,14 +319,17 @@ void ASAGameMode::BeginSleep()
 {
     if (ShadowEyes)
         ShadowEyes->Reset();
-    Sleep.Reset(SleepProfile);
+    Sleep.Reset(SleepProfile, Story.Day, RunSeed + Cycle, int(HuntResult.Difficulty));
+    AttackTime = 0;
     House->Reset();
+    if (Story.Day)
+        House->DressNight(Story.Day, 0);
     House->SetCountdown(SA::CycleCount - Cycle);
     House->SetSleepScene(true, Sleep.IsLampOn(), 0, Save->Settings.ReducedIntensity);
     if (auto *P = Character())
         P->SetBedView(House->BedViewLocation(), ASAHouse::BedViewRotation());
     Stage = ESAStage::Sleep;
-    Feedback = Content.Hunts[Cycle].SleepLine;
+    Feedback = Story.Day ? Today().Night : Content.Hunts[Cycle].SleepLine;
     FeedbackRemaining = 4;
     Audio->Pause(false);
     Audio->SetSleepMix(true);
@@ -304,17 +345,43 @@ void ASAGameMode::RetrySleep()
 void ASAGameMode::UpdateSleep(float Delta)
 {
     const bool Warned = Sleep.IsWarning();
-    Sleep.Advance(Delta);
+    const double PreviousOpening = Sleep.Closet();
+    const auto Eye = Character()->Camera->GetComponentTransform();
+    Sleep.Advance(Delta, House->WatchesTV(Eye));
+    House->ShowNight(Sleep, Eye, Delta);
+    if (Story.Day)
+        House->DressNight(Story.Day, Sleep.Progress());
     House->SetSleepScene(true, Sleep.IsLampOn(), Sleep.Closet(), Save->Settings.ReducedIntensity, Delta);
+    if ((!Story.Day || Story.Day >= 4) && !Save->Settings.ReducedIntensity && PreviousOpening < ASAHouse::ClosetLungeStart &&
+        Sleep.Closet() >= ASAHouse::ClosetLungeStart)
+        Audio->SnapJaw();
     if (!Warned && Sleep.IsWarning())
         Audio->Door();
     const auto Outcome = Sleep.Outcome();
     if (Outcome == SA::SleepOutcome::InProgress)
         return;
+    if (Outcome == SA::SleepOutcome::Television)
+    {
+        if (!AttackTime && !Save->Settings.ReducedIntensity)
+            Audio->SnapJaw();
+        AttackTime += Delta;
+        if (AttackTime < .68f)
+            return;
+    }
     UE_LOG(LogTemp, Display, TEXT("SLEEP %d outcome=%d progress=%.2f"), Cycle + 1, static_cast<int>(Outcome),
            Sleep.Progress());
     if (Outcome == SA::SleepOutcome::Asleep)
     {
+        if (Story.Day)
+        {
+            House->ClearNight();
+            House->SetSleepScene(true, false, 0, Save->Settings.ReducedIntensity);
+            Stage = ESAStage::Dawn;
+            PhaseRemaining = 2.6f;
+            Audio->SetSleepMix(false);
+            Audio->Dawn(true);
+            return;
+        }
         if (Cycle + 1 == SA::CycleCount)
         {
             BeginEnding();
@@ -335,7 +402,16 @@ void ASAGameMode::Tick(float Delta)
     if (Stage == ESAStage::Error || !Audio)
         return;
     UpdateShadowEyes(Delta);
-    Audio->Apply(Save->Settings, Cycle);
+    const float DarkOpening = Stage == ESAStage::Sleep && !Sleep.IsLampOn() ? Sleep.Closet() : 0.f;
+    Audio->Apply(Save->Settings, DarkOpening, Stage == ESAStage::Paused ? 0.f : Delta);
+    if (Stage == ESAStage::Dawn)
+    {
+        PhaseRemaining -= Delta;
+        Fade = FMath::Clamp(1.5f - PhaseRemaining, 0.f, 1.f);
+        if (PhaseRemaining <= 0)
+            BeginDay(Story.Day + 1);
+        return;
+    }
     if (Stage == ESAStage::HuntResult)
     {
         PhaseRemaining -= Delta;
@@ -353,7 +429,7 @@ void ASAGameMode::Tick(float Delta)
     }
     if (Stage == ESAStage::Ending)
         EndingAge += Delta;
-    if (Stage != ESAStage::Hunt)
+    if (Stage != ESAStage::Hunt && Stage != ESAStage::Day)
     {
         Audio->Anomalies(0, 0);
         return;
@@ -385,6 +461,11 @@ void ASAGameMode::Tick(float Delta)
     FeedbackRemaining = FMath::Max(0.f, FeedbackRemaining - Delta);
     if (FeedbackRemaining == 0)
         Feedback.Empty();
+    if (Stage == ESAStage::Day)
+    {
+        UpdateDay(Delta);
+        return;
+    }
     UpdateHuntPrompt();
 }
 
@@ -394,13 +475,14 @@ void ASAGameMode::UpdateShadowEyes(float Delta)
         return;
     const auto *Player = Character();
     const auto *Viewport = GetWorld()->GetGameViewport();
-    if (!CanLook() || !Player || !Viewport || !Viewport->Viewport || !Viewport->Viewport->HasFocus() ||
+    if (Stage == ESAStage::Sleep || !CanLook() || !Player || !Viewport || !Viewport->Viewport || !Viewport->Viewport->HasFocus() ||
         Player->Glimpse(false).Blackout > .05)
     {
         ShadowEyes->Reset();
         return;
     }
-    ShadowEyes->Observe(House, Player->Camera->GetComponentLocation(), Player->Camera->GetForwardVector(), Player, Delta);
+    ShadowEyes->Observe(House, Player->Camera->GetComponentLocation(), Player->Camera->GetForwardVector(), Player, Delta,
+                        Story.Day ? 340.f : 0.f);
 }
 
 void ASAGameMode::UpdateHuntPrompt()
@@ -426,7 +508,7 @@ void ASAGameMode::UpdateHuntPrompt()
     }
     if (Id.EndsWith(TEXT(".door")))
     {
-        Prompt = House->ShouldCloseDoor(Id) ? TEXT("E / Click  Close door") : TEXT("Walk into the door to push it");
+        Prompt = House->ShouldCloseDoor(Id) ? TEXT("E / Click  Close door") : TEXT("Walk through or E / Click to open");
         return;
     }
     const int Index = Content.InspectableTargets.Find(Id);
@@ -441,6 +523,8 @@ FString ASAGameMode::InteractionTarget(FVector *StickerPoint) const
         return {};
     const FVector Start = P->Camera->GetComponentLocation();
     const FVector Forward = P->Camera->GetForwardVector();
+    if (Stage == ESAStage::Day)
+        return FindStoryTarget(Start, Forward);
     FCollisionQueryParams Query;
     Query.AddIgnoredActor(P);
     FHitResult Hit;
@@ -475,7 +559,7 @@ void ASAGameMode::TogglePause()
         CaptureMouse(true);
         return;
     }
-    if (Stage == ESAStage::Hunt || Stage == ESAStage::HuntResult || Stage == ESAStage::Sleep)
+    if (Stage == ESAStage::Day || Stage == ESAStage::Hunt || Stage == ESAStage::HuntResult || Stage == ESAStage::Sleep)
     {
         BeforePause = Stage;
         Stage = ESAStage::Paused;
@@ -487,6 +571,11 @@ void ASAGameMode::TogglePause()
 
 void ASAGameMode::Escape()
 {
+    if (Stage == ESAStage::Day && View != ESAView::None)
+    {
+        CloseView();
+        return;
+    }
     if (bSettings)
     {
         CloseSettings();
@@ -520,9 +609,32 @@ void ASAGameMode::QuitGame()
 
 void ASAGameMode::Interact()
 {
+    if (Stage == ESAStage::Day)
+    {
+        if (View != ESAView::None)
+        {
+            CloseView();
+            return;
+        }
+        if (CanMove())
+            InteractDay(InteractionTarget());
+        return;
+    }
     if (Stage == ESAStage::Sleep)
     {
+        if (Sleep.Outcome() != SA::SleepOutcome::InProgress)
+            return;
+        if (Sleep.HasCat())
+        {
+            if (Sleep.IsCovered())
+                return;
+            Sleep.Shoo();
+            Character()->Reach(ESAAction::Switch, House->Props.FindChecked(TEXT("sleep.cat"))->GetActorLocation());
+            Audio->Transition();
+            return;
+        }
         Sleep.ToggleLamp();
+        Character()->Reach(ESAAction::Switch, House->Props.FindChecked(TEXT("upstairs.master.switch"))->GetActorLocation());
         House->SetSleepScene(true, Sleep.IsLampOn(), Sleep.Closet(), Save->Settings.ReducedIntensity);
         Audio->Lamp();
         return;
@@ -538,11 +650,13 @@ void ASAGameMode::Interact()
     const FString Id = InteractionTarget(&StickerPoint);
     if (Id == TEXT("porch.newspaper"))
     {
+        Character()->Reach(ESAAction::Read, House->Props.FindChecked(Id)->GetActorLocation());
         bNewspaper = true;
         return;
     }
     if (Id == TEXT("foyer.book"))
     {
+        Character()->Reach(ESAAction::Read, House->Props.FindChecked(Id)->GetActorLocation());
         bJournal = true;
         JournalIndex = FMath::Max(0, UnlockedStories().Num() - 1);
         return;
@@ -556,13 +670,18 @@ void ASAGameMode::Interact()
     if (Id == BedId)
     {
         if (RouteComplete())
+        {
+            Character()->Reach(ESAAction::LieDown, House->BedInteractionLocation());
             FinishHunt();
+        }
         return;
     }
     const auto Judgment = Hunt.Mark(Content.InspectableTargets.Find(Id));
     if (Judgment == SA::Judgment::Rejected)
         return;
-    House->AddSticker(Id, StickerPoint, Character()->Camera->GetComponentLocation());
+    auto *Player = Character();
+    if (auto *Sticker = House->AddSticker(Id, StickerPoint, Player->Camera->GetComponentLocation()))
+        Player->Reach(ESAAction::Sticker, Sticker->GetActorLocation(), Sticker);
     Feedback = Judgment == SA::Judgment::Correct ? TEXT("Something was out of place.") : TEXT("That belongs here.");
     FeedbackRemaining = 2.5f;
 }
@@ -577,8 +696,21 @@ FString ASAGameMode::NewspaperText()
 
 void ASAGameMode::JournalPage(int Direction)
 {
+    if (Stage == ESAStage::Day)
+    {
+        if (View == ESAView::Journal && JournalIndex >= 0)
+            JournalIndex = FMath::Clamp(JournalIndex + Direction, 0, Story.Day - 2 + int(Story.Entry));
+        if (View == ESAView::Messages && MessageCount() > 0)
+            MessageIndex = FMath::Clamp(MessageIndex + Direction, 0, MessageCount() - 1);
+        return;
+    }
     if (bJournal && Stage == ESAStage::Hunt)
+    {
+        const int PreviousPage = JournalIndex;
         JournalIndex = FMath::Clamp(JournalIndex + Direction, 0, FMath::Max(0, UnlockedStories().Num() - 1));
+        if (PreviousPage != JournalIndex)
+            Character()->Reach(ESAAction::Page, FVector(0, Direction, 0));
+    }
 }
 
 TArray<FSAStory> ASAGameMode::UnlockedStories() const
@@ -614,24 +746,28 @@ void ASAGameMode::ApplySettings()
     if (House)
         House->ApplyBrightness(Save->Settings.Brightness);
     if (Audio)
-        Audio->Apply(Save->Settings, Cycle);
+        Audio->Apply(Save->Settings);
 }
 
 void ASAGameMode::BeginEnding()
 {
     Stage = ESAStage::Ending;
     Save->EndingSeen = true;
-    UnlockStory(SA::CycleCount);
+    if (!Story.Day)
+        UnlockStory(SA::CycleCount);
     Persist();
     EndingAge = 0;
     House->SetSleepScene(false, false, 0);
     House->ApplyBrightness(Save->Settings.Brightness, true);
+    Audio->SetSleepMix(false);
     Audio->Dawn(true);
     CaptureMouse(false);
 }
 
 FString ASAGameMode::Guidance() const
 {
+    if (Stage == ESAStage::Day && View == ESAView::None)
+        return DayGuidance();
     if (!CanMove())
         return {};
     for (int I = 0; I < UE_ARRAY_COUNT(Checkpoints); ++I)

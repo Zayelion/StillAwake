@@ -16,7 +16,7 @@ class STILLAWAKE_API ASAShadowEyes : public AActor
   public:
     ASAShadowEyes();
     void Observe(const ASAHouse *House, const FVector &Origin, const FVector &Direction, const AActor *Viewer,
-                 float Delta);
+                 float Delta, float MinimumDistance = 0);
     void Reset();
 
   private:

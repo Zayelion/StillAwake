@@ -53,6 +53,34 @@ for profile in profiles:
     assert profile['warningSeconds'] * profile['closetAdvanceRate'] * pressure < profile['closetFailureThreshold'], 'Closet warning must start after a chance to settle'
 assert content['endingLine'].strip(), 'Missing ending text'
 
+days = content['days']
+assert len(days) == 9
+tasks = house + (root / 'Source/StillAwake/SARoutines.cpp').read_text(encoding='utf-8')
+assert all(f'"{key}"' in tasks and name.strip() for key, name in content['chores'].items())
+for number, day in enumerate(days, 1):
+    assert day['tasks'] and len(day['tasks']) == len(set(day['tasks']))
+    assert set(day['tasks']) <= content['chores'].keys()
+    assert day['entry'].strip() and day['messages'].strip()
+    assert bool(day.get('thought')) == (number in (1, 3, 4, 5, 6))
+    if number < 9:
+        assert day['night'].strip() and day['duration'] > 0
+assert days[0]['tasks'] == days[7]['tasks'] and 'kitchen.range' in days[2]['tasks']
+assert {'story.plant', 'kitchen.dishes'} <= set(days[4]['tasks']) and days[4]['copy'].endswith('Go to sleep.')
+assert all(days[i]['duration'] < days[i + 1]['duration'] for i in range(7))
+assert 'duration' not in days[8]
+assert '2:17 AM' in days[8]['messages'] and days[8]['entry'] == 'I slept well. I feel like myself again.'
+for photo in ('Family', 'FamilyLake', 'FamilyMorning'):
+    assert (root / 'Content/Art' / f'{photo}.png').is_file()
+print('PASS: nine mornings, eight nights, required clues and family photographs.')
+
+exterior = root / 'Content/StillAwake/Exterior'
+for mesh in ('Grounds', 'Granite', 'Grass', 'Fern', 'Fir', 'Maple', 'Spruce', 'Timberline'):
+    assert (root / 'Content/Art/Exterior' / f'SM_{mesh}.fbx').is_file(), mesh
+    assert (exterior / f'SM_{mesh}.uasset').is_file(), mesh
+for material in ('Woodland', 'Weather', 'WindowGlass'):
+    assert (exterior / f'M_{material}.uasset').is_file(), material
+print('PASS: outdoor meshes, sky and window materials.')
+
 for path in ['Source/StillAwake.Target.cs','Source/StillAwakeEditor.Target.cs','Config/DefaultEngine.ini','Config/DefaultGame.ini','Config/DefaultInput.ini','Tools/Prepare-Content.py']:
     assert (root / path).is_file(), path
 assert 'DirectoriesToAlwaysStageAsNonUFS=(Path="Data")' in (root/'Config/DefaultGame.ini').read_text()

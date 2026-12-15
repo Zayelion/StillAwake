@@ -52,16 +52,6 @@ bool FSAHouseRailTest::RunTest(const FString &Parameters)
     CheckGuard({660, 32, 342}, {660, 110, 342}, TEXT("Main stair gallery shaft edge"));
     CheckGuard({660, 110, 342}, {930, 110, 342}, TEXT("Family room gallery edge"));
     CheckGuard({660, 430, 342}, {660, 470, 342}, TEXT("Upper stair enclosure edge"));
-    CheckGuard({1543, -164, 0}, {1757, -164, 171}, TEXT("Service stair first inner rail"));
-    CheckGuard({1543, -68, 0}, {1757, -68, 171}, TEXT("Service stair first outer rail"));
-    CheckGuard({1757, -164, 171}, {1761, -178, 171}, TEXT("Service stair half landing inner jog"));
-    CheckGuard({1757, -68, 171}, {1855, -68, 171}, TEXT("Service stair half landing outer edge"));
-    CheckGuard({1761, -178, 171}, {1761, -446, 342}, TEXT("Service stair return inner rail"));
-    CheckGuard({1855, -178, 171}, {1855, -446, 342}, TEXT("Service stair return outer rail"));
-    CheckGuard({1654, -360, 342}, {1654, -54, 342}, TEXT("Rear upstairs lightwell edge"));
-    CheckGuard({1654, -360, 342}, {1757, -360, 342}, TEXT("Rear upstairs lightwell turn"));
-    CheckGuard({1757, -360, 342}, {1757, -446, 342}, TEXT("Rear upstairs lightwell return"));
-
     const auto CheckPath = [&](const TArray<FVector> &Route, const TCHAR *Label)
     {
         const FVector CapsuleLift(0, 0, 89);
@@ -77,9 +67,6 @@ bool FSAHouseRailTest::RunTest(const FString &Parameters)
     CheckPath({{493, 8, 0}, {493, 32, 0}, {493, 323, 171}, {493, 379, 171}, {603, 379, 171},
                {603, 323, 171}, {603, 32, 342}, {603, -15, 342}, {800, 0, 342}},
               TEXT("Main stair and gallery route"));
-    CheckPath({{1515, -116, 0}, {1543, -116, 0}, {1757, -116, 171}, {1808, -116, 171}, {1808, -178, 171},
-               {1808, -446, 342}, {1808, -501, 342}},
-              TEXT("Service stair and rear landing route"));
     return !HasAnyErrors();
 }
 #endif

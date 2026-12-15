@@ -227,7 +227,7 @@
       "routeIndex": 3,
       "targetId": "upstairs.child.drawing",
       "effect": 0,
-      "value": [1.03, -3.18, 6.34],
+      "value": [-0.21, -3.18, 3.80],
       "enabledState": 1,
       "tier": 3,
       "minProgress": 0,
@@ -372,5 +372,107 @@
     }
   ],
   "endingLine": "At dawn I heard the pipes settle. I left my slippers beside the bed.",
+  "chores": {
+    "kitchen.range": "Make breakfast",
+    "story.plant": "Water the hall plant",
+    "porch.newspaper": "Bring in the mail",
+    "kitchen.dishes": "Put away the dishes",
+    "story.laundry": "Put away the laundry on the dresser",
+    "kitchen.fridgeDoor": "Put away the groceries",
+    "upstairs.master.dresser": "Tidy the bedroom dresser",
+    "clean.wash": "Wash the dishes",
+    "clean.cup": "Right the mug and wipe up the spill",
+    "clean.curtain": "Mend the scratched curtains",
+    "clean.ornament": "Repair the broken vase",
+    "clean.wipe": "Wipe the counters and tables",
+    "clean.dinner": "Prep dinner",
+    "clean.bed": "Make the bed",
+    "clean.spotSweep": "Spot sweep",
+    "clean.sweep": "Sweep busy areas",
+    "clean.spotVacuum": "Vacuum a spot",
+    "clean.vacuum": "Vacuum busy areas",
+    "clean.bathroom": "Clean the bathroom and toilet",
+    "clean.trash": "Take the trash outside",
+    "clean.sheets": "Wash and replace the bedding",
+    "clean.dust": "Dust",
+    "clean.tub": "Scrub the tub",
+    "clean.handVacuum": "Hand vacuum the furniture",
+    "clean.fixtures": "Dust the ceiling lights",
+    "clean.machines": "Clean the washer and dryer",
+    "clean.baseboards": "Wipe the baseboards",
+    "clean.furniture": "Vacuum under downstairs furniture",
+    "clean.fridge": "Clean out the fridge"
+  },
+  "days": [
+    {
+      "tasks": ["kitchen.range", "story.plant", "porch.newspaper", "kitchen.dishes"],
+      "messages": "Mara   Still good for Sunday? I'll bring lunch.\n\nMe   Yes please. That bread you made last time?\n\nMara   Ha. You ate half of it standing at the counter.\n\nMe   I can do that again.",
+      "entry": "Got the dishes done. Even got the mail.\n\nI keep putting off going to bed because I know how long I'll lie there. Going to try a little earlier tonight.",
+      "thought": "The picture is crooked. I should fix that.",
+      "night": "Turn off the lamp. If the closet opens, switch it back on.",
+      "duration": 13
+    },
+    {
+      "tasks": ["kitchen.range", "story.plant", "story.laundry", "porch.newspaper"],
+      "messages": "Mara   You sounded pretty tired yesterday. You okay?\n\nMe   Just didn't sleep much.\n\nMara   Again? I'm sorry. I'm around if you need me.",
+      "entry": "Found my mug on the other side of the kitchen. I could've sworn I left it by the sink.\n\nI was up half the night watching that door.",
+      "night": "If it moves, turn on the lamp. Switch it off once the door closes.",
+      "duration": 14
+    },
+    {
+      "tasks": ["kitchen.range", "story.plant", "kitchen.fridgeDoor", "upstairs.master.dresser"],
+      "messages": "Me   Remember the photo of me and my parents?\n\nMara   The one by your bed?\n\nMe   Yeah. Did you ever see anyone in the water behind us?\n\nMara   I don't remember anyone. Why?\n\nMe   There's someone there. I think I'm losing my shit.\n\nMara   That would scare me too. Want me to call?",
+      "entry": "Dad had to run to get in the picture before the timer went off. I remember that so clearly.\n\nI don't remember anyone in the lake.",
+      "thought": "That's the picture of me and my parents. Something's wrong with it.",
+      "night": "If hands reach up, turn on the lamp. Shoo the cat if it stays.",
+      "duration": 18
+    },
+    {
+      "tasks": ["kitchen.range", "story.laundry", "kitchen.dishes"],
+      "messages": "Me   I checked the closet twice last night.\n\nMara   Did you get any sleep after that?\n\nMe   A bit. I wish I could stop checking.\n\nMara   I'll leave my phone on tonight.",
+      "entry": "I checked the door before bed. I know I did.\n\nThese marks weren't here yesterday.",
+      "thought": "There's dust under the closet door. I should look inside.",
+      "reminder": "Missed appointment   Tuesday, 11 AM\n\nCounselling office\nPlease call to reschedule your regular session.",
+      "night": "Pull up the covers to calm down. Listen for the closet.",
+      "duration": 21
+    },
+    {
+      "tasks": ["kitchen.range", "story.plant", "kitchen.dishes", "porch.newspaper"],
+      "messages": "Mara   Are you still coming by this weekend?\n\nMe   I don't know. I don't really feel like myself right now.\n\nMara   You don't have to decide today. I just want to see you.\n\nMe   I know. Sorry.\n\nMara   You don't need to apologize to me.",
+      "entry": "The dishes were already put away. There's another list on the counter.\n\nI do make my G like that.",
+      "thought": "I left my list upstairs. What's this one?",
+      "copy": "Bring in the mail.\nPut away the dishes.\nMake breakfast.\nWater the hall plant.\nGo to sleep.",
+      "email": "Re   Portfolio review\n\nWe loved your line work, especially the station drawings. We held the interview slot until Friday. I hope you'll apply again in the spring.\n\nDraft   6 weeks ago\nThanks so much. I'd love to",
+      "night": "Watch the TV on the right until the figure retreats.",
+      "duration": 24
+    },
+    {
+      "tasks": ["kitchen.range", "porch.newspaper"],
+      "messages": "Me   Do you remember that red train Dad made me?\n\nMara   Sure. You used to keep it on the dresser.\n\nMe   I found it.\n\nMara   Where was it?\n\nMe   I don't know how to explain.",
+      "entry": "There is another room behind my closet. Who made it? The walls are the same. The bed is mine. Some of my things are here. What the fuck is going on? I must find out.\n\nWhat can I trust?",
+      "thought": "My train's gone. There's something behind the closet.",
+      "night": "Just keep the switch within reach.",
+      "duration": 28
+    },
+    {
+      "tasks": ["kitchen.range", "story.plant", "kitchen.dishes", "upstairs.master.dresser"],
+      "messages": "Me   It's quieter today.\n\nMara   Good. I'm making soup. Can I drop some off later?\n\nMe   Yeah. Thanks.",
+      "entry": "Nothing happened this morning. I should be relieved.\n\nI don't know why that makes me more nervous.",
+      "night": "I need to get through tonight.",
+      "duration": 36
+    },
+    {
+      "tasks": ["kitchen.range", "story.plant", "porch.newspaper", "kitchen.dishes"],
+      "messages": "Mara   Hey. How'd you sleep?\n\nMe   Actually got some rest. Feeling a little better.\n\nMara   I'm glad. Save me the blue bowl.",
+      "entry": "I ate breakfast sitting down today. Opened the mail while the toast was still hot.\n\nI think I'll go to bed now.",
+      "night": "Keep checking the TV between rests.",
+      "duration": 40
+    },
+    {
+      "tasks": ["kitchen.range", "story.plant", "kitchen.dishes", "upstairs.master.dresser"],
+      "messages": "Me    2:17 AM\nI feel like myself again. Thanks for checking in.\n\nMara    8:04 AM\nSee you at noon. I'll bring the bread.",
+      "entry": "I slept well. I feel like myself again."
+    }
+  ],
   "walkSpeed": 300
 }

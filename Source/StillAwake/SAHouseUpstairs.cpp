@@ -1,9 +1,11 @@
 #include "SAHouse.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
+#include "Engine/StaticMesh.h"
 
 namespace
 {
@@ -46,26 +48,28 @@ void ASAHouse::BuildUpstairs()
         Box(Structure, {(X0 + X1) / 2, (Y0 + Y1) / 2, Ceiling + 8}, {X1 - X0, Y1 - Y0, 16}, TEXT("ceiling"));
     };
 
-    Deck(0, 255, -470, -141);
+    // Keep the ceilings below the stepped front roof, with wood only inside the landing.
+    Deck(0, 255, -470, -141, false);
     Deck(0, 255, -141, 132, false);
-    Deck(0, 255, 132, 470);
-    Deck(255, 438, -470, 470);
+    Deck(0, 438, 132, 470, false);
+    Deck(255, 438, -470, -260, false);
+    Deck(255, 438, -260, 132);
     Deck(438, 660, -470, 32);
     Deck(438, 660, 430, 470);
     Deck(660, 930, -470, -160, false);
     Deck(660, 930, -160, 110);
-    Deck(930, 1514, -470, 94);
+    Deck(930, 1514, -630, 94);
     Deck(1122, 1470, 94, 232);
-    Deck(1514, 1860, -630, -446);
-    Deck(1514, 1757, -446, -360);
-    Deck(1514, 1654, -360, -35);
-    Deck(1654, 1860, -54, -35);
+    Deck(1514, 1860, -630, -35);
     Deck(1860, 2040, -795, -630, false);
     Deck(1860, 2040, -630, -35);
     Deck(2040, 2510, -795, -35);
 
-    Roof(0, 1122, -470, 470);
+    Roof(0, 255, -141, 132);
+    Roof(255, 432, -260, 132);
+    Roof(432, 1122, -470, 470);
     Roof(1122, 1514, -470, 94);
+    Roof(930, 1514, -630, -470);
     Roof(1514, 1860, -630, -35);
     Roof(1860, 2510, -795, -35);
 
@@ -113,7 +117,12 @@ void ASAHouse::BuildUpstairs()
         Wall(AlongX, Fixed, Left, Right, Landing + 219, Ceiling);
         auto *Frame = Group(Id, AlongX ? FVector(Center, Fixed, Landing) : FVector(Fixed, Center, Landing),
                             AlongX ? 90 : 0);
-        Box(Frame, {0, 0, 155.5}, {6, Width, 127}, TEXT("glass"));
+        AddPane(Frame, {0, 0, 155.5}, {6, Width, 127});
+        const bool FacingIn = AlongX ? Fixed < 0 : Fixed == 0;
+        const bool BedroomCurtains = AlongX && Fixed == -630 && Center < 1514;
+        const bool DressSides = Width >= 125 && !BedroomCurtains && (AlongX || Fixed != 0);
+        if (DressSides)
+            AddCurtains(Frame, {}, Width, FacingIn ? -90 : 90);
         for (double Position : {-Width / 2, 0., Width / 2})
             Box(Frame, {0, Position, 155.5}, {22, 6, 132}, TEXT("white"), false);
         for (double Height : {92., 155.5, 219.})
@@ -121,21 +130,21 @@ void ASAHouse::BuildUpstairs()
         Box(Frame, {0, 0, 91}, {33, Width + 18, 5}, TEXT("oak"), false);
     };
 
-    WindowWall(TEXT("upstairs.child.window"), false, 0, -470, -141, -314, 158);
     WindowWall(TEXT("upstairs.bath.window"), false, 0, -141, 132, -9, 82);
-    WindowWall(TEXT("upstairs.third.window"), false, 0, 132, 470, 302, 158);
-    WindowWall(TEXT("upstairs.west.window"), true, -470, 0, 432, 193, 142);
+    Wall(true, -141, 0, 255);
+    Wall(false, 255, -260, -141);
+    WindowWall(TEXT("upstairs.desk.window"), true, -260, 255, 432, 345, 112);
+    Wall(false, 432, -470, -260);
     Wall(true, -470, 432, 930);
-    WindowWall(TEXT("upstairs.master.window"), true, -470, 930, 1514, 1082, 189);
-    WindowWall(TEXT("upstairs.east.window"), true, 470, 0, 432, 212, 138);
+    Wall(false, 930, -630, -470);
+    WindowWall(TEXT("upstairs.master.window"), true, -630, 930, 1222, 1022, 104);
+    WindowWall(TEXT("upstairs.master.rightWindow"), true, -630, 1222, 1514, 1422, 104);
+    Wall(true, 132, 0, 432);
     Wall(true, 470, 432, 660);
     WindowWall(TEXT("upstairs.family.window"), true, 470, 660, 1122, 894, 222);
     WindowWall(TEXT("upstairs.family.rear.window"), false, 1122, 110, 470, 342, 162);
 
-    DoorOpening(TEXT("upstairs.child.door"), true, -141, 0, 432, 363, true);
-    DoorOpening(TEXT("upstairs.third.door"), true, 132, 0, 432, 363, false);
     DoorOpening(TEXT("upstairs.bath.door"), false, 255, -141, 132, -5, false);
-    Wall(false, 432, -470, -141);
     Wall(false, 432, 32, 470);
     Wall(true, -260, 432, 660);
     Wall(true, -160, 660, 930);
@@ -191,8 +200,7 @@ void ASAHouse::BuildUpstairs()
     };
 
     auto *MainStairs = Group(TEXT("house.stairs"));
-    auto *RearStairs = Group(TEXT("house.service.stairs"));
-    auto Flight = [&](ASAProp *Stairs, const FVector &Start, const FVector &Finish, double Width)
+    auto Flight = [&](const FVector &Start, const FVector &Finish, double Width)
     {
         constexpr int Treads = 10;
         const FVector Travel = Finish - Start;
@@ -201,7 +209,7 @@ void ASAHouse::BuildUpstairs()
         const FRotator Slope = FRotationMatrix::MakeFromXZ(Travel, FVector::UpVector).Rotator();
         const FVector FaceNormal = Slope.RotateVector(FVector::UpVector);
         const FVector Center = (Start + Finish) / 2;
-        auto *Ramp = Box(Stairs, Center - FaceNormal * 4, {Travel.Size(), Width, 8}, TEXT("wood"));
+        auto *Ramp = Box(MainStairs, Center - FaceNormal * 4, {Travel.Size(), Width, 8}, TEXT("wood"));
         Ramp->SetRelativeRotation(Slope);
         Ramp->SetHiddenInGame(true);
         Ramp->SetCastShadow(false);
@@ -211,9 +219,9 @@ void ASAHouse::BuildUpstairs()
         {
             const FVector StepCenter = Start + Travel * ((I + .5) / Treads);
             const FRotator Yaw = Direction.Rotation();
-            Box(Stairs, StepCenter - FVector(0, 0, Rise / 2), {Depth, Width, Rise}, TEXT("wood"), false)
+            Box(MainStairs, StepCenter - FVector(0, 0, Rise / 2), {Depth, Width, Rise}, TEXT("wood"), false)
                 ->SetRelativeRotation(Yaw);
-            Box(Stairs, StepCenter + FVector(0, 0, .7), {Depth + 1.5, Width + 1.5, 2.8}, TEXT("oak"), false)
+            Box(MainStairs, StepCenter + FVector(0, 0, .7), {Depth + 1.5, Width + 1.5, 2.8}, TEXT("oak"), false)
                 ->SetRelativeRotation(Yaw);
         }
         for (double Side : {-1., 1.})
@@ -222,12 +230,9 @@ void ASAHouse::BuildUpstairs()
             Guard(Start + Edge, Finish + Edge);
         }
     };
-    Flight(MainStairs, {490, 32, 0}, {490, 323, HalfLanding}, 102);
-    Flight(MainStairs, {604, 323, HalfLanding}, {604, 32, Landing}, 104);
+    Flight({490, 32, 0}, {490, 323, HalfLanding}, 102);
+    Flight({604, 323, HalfLanding}, {604, 32, Landing}, 104);
     Box(MainStairs, {548, 376.5, HalfLanding - 8}, {220, 107, 16}, TEXT("oak"));
-    Flight(RearStairs, {1543, -116, 0}, {1757, -116, HalfLanding}, 104);
-    Flight(RearStairs, {1808, -178, HalfLanding}, {1808, -446, Landing}, 102);
-    Box(RearStairs, {1809, -116, HalfLanding - 8}, {104, 124, 16}, TEXT("oak"));
 
     Guard({443, 323, HalfLanding}, {443, 430, HalfLanding});
     Guard({443, 430, HalfLanding}, {652, 430, HalfLanding});
@@ -240,45 +245,40 @@ void ASAHouse::BuildUpstairs()
     Guard({438, 430, Landing}, {660, 430, Landing});
     Guard({660, 430, Landing}, {660, 470, Landing});
 
-    Guard({1757, -164, HalfLanding}, {1761, -178, HalfLanding});
-    Guard({1757, -68, HalfLanding}, {1855, -68, HalfLanding});
-    Guard({1855, -68, HalfLanding}, {1855, -178, HalfLanding});
-    Guard({1654, -360, Landing}, {1654, -54, Landing});
-    Guard({1654, -360, Landing}, {1757, -360, Landing});
-    Guard({1757, -360, Landing}, {1757, -446, Landing});
-    Guard({1757, -446, Landing}, {1761, -446, Landing});
-    Guard({1855, -446, Landing}, {1860, -446, Landing});
-    Guard({1654, -54, Landing}, {1860, -54, Landing});
-
     Guard({1122, 232, Landing}, {1470, 232, Landing});
     Guard({1122, 110, Landing}, {1122, 232, Landing});
     Guard({1470, 94, Landing}, {1470, 232, Landing});
     auto *Balusters = NewObject<UInstancedStaticMeshComponent>(Guards);
     Guards->AddInstanceComponent(Balusters);
     Balusters->SetupAttachment(Guards->GetRootComponent());
-    Balusters->SetStaticMesh(Cube);
+    Balusters->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/StillAwake/House/SM_Spindle.SM_Spindle")));
     Balusters->SetMaterial(0, Materials.FindChecked(TEXT("white")).Get());
     Balusters->SetCollisionProfileName(TEXT("BlockAll"));
     Balusters->RegisterComponent();
     Balusters->AddInstances(BalusterTransforms, false);
 
+    AddLandscape(Structure, TEXT("House/M_Harbor"), {759, -148, Landing + 151}, 124);
+    AddLandscape(Structure, TEXT("Bedroom/M_BedroomLake"), {347, 120, Landing + 151}, 98, 180);
+    AddPrint(Structure, TEXT("House/M_HallRug"), {604, -57, Landing + .8}, {416, 106});
+    AddPrint(Structure, TEXT("Bedroom/M_BedroomRug"), {1950, -337, Landing + .8}, {346, 114}, {0, 90, 0});
     FurnishUpstairs();
     const FLinearColor Warm(1, .83f, .66f);
     const FLinearColor Neutral(1, .93f, .85f);
     const double Z = Ceiling - 38;
-    AddFixture(TEXT("upstairs.child.light"), {215, -285, Z}, 1260, 485, Warm);
-    AddFixture(TEXT("upstairs.third.light"), {215, 285, Z}, 1220, 485, Warm);
+    const FLinearColor Moonlight(.38f, .58f, 1);
+    AddFixture(TEXT("upstairs.desk.windowLight"), {345, -195, 492}, 150, 222, Moonlight, false);
+    AddFixture(TEXT("upstairs.media.windowLight"), {2430, -404, 496}, 344, 322, Moonlight, false);
     AddFixture(TEXT("upstairs.bath.light"), {128, -20, Z}, 1000, 390, Neutral);
     AddFixture(TEXT("upstairs.hall.light"), {352, -6, Z}, 1020, 475, Warm);
     AddFixture(TEXT("upstairs.landing.light"), {548, 258, Z}, 1250, 495, Warm);
     AddFixture(TEXT("upstairs.gallery.light"), {800, -35, Z}, 1160, 470, Warm);
     AddFixture(TEXT("upstairs.family.light"), {905, 298, Z}, 1800, 850, Warm);
-    AddFixture(TEXT("upstairs.master.light"), {1180, -125, Z}, 1570, 605, Warm);
+    AddFixture(TEXT("upstairs.master.light"), {1222, -285, Z}, 1616, 620, Warm);
     BedroomCeilingLight = Lights.Last();
     AddFixture(TEXT("upstairs.ensuite.light"), {802, -300, Z}, 1050, 430, Neutral);
     AddFixture(TEXT("upstairs.walkin.light"), {532, -370, Z}, 830, 325, Warm);
     AddFixture(TEXT("upstairs.rear.light"), {1595, -502, Z}, 1130, 460, Warm);
-    AddFixture(TEXT("upstairs.service.light"), {1808, -236, Z}, 1175, 530, Warm);
+    AddFixture(TEXT("upstairs.rear.windowLight"), {1690, -220, Z}, 970, 480, Warm);
     AddFixture(TEXT("upstairs.rear.hall.light"), {1932, -465, Z}, 1110, 460, Warm);
     AddFixture(TEXT("upstairs.rear.bath.light"), {1955, -712, Z}, 860, 320, Neutral);
     AddFixture(TEXT("upstairs.media.light"), {2290, -404, Z}, 1570, 660, Warm);

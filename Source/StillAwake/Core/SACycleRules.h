@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <random>
 #include <vector>
 
 namespace SA
@@ -101,91 +102,168 @@ struct SleepProfile
     double WarningSeconds = 1.8, SleepDuration = 18;
 };
 
-enum class SleepOutcome
-{
-    InProgress,
-    Anxiety,
-    Presence,
-    Asleep
-};
+enum class SleepOutcome { InProgress, Anxiety, Presence, Asleep, Television };
 
 class Sleep
 {
   public:
-    void Reset(const SleepProfile &NewProfile)
+    void Reset(const SleepProfile &NewProfile, int Night = 0, unsigned Seed = 1926, int Grade = 0)
     {
         Profile = NewProfile;
-        AnxietyLevel = .15 * Profile.AnxietyFailureThreshold;
-        ClosetLevel = 0;
-        RestedSeconds = 0;
-        bLampOn = false;
+        StoryNight = Night;
+        Difficulty = Night ? std::clamp(Night - 2, 0, 6) : Grade;
+        Random.seed(Seed ^ (Night * 7919u));
         State = SleepOutcome::InProgress;
+        Lamp = Night == 1 || Night == 8;
+        Covered = Cat = Moving = false;
+        Distress = .15;
+        Rest = Opening = Fingers = Neglect = Gaze = Pending = Quiet = 0;
+        Stage = 0;
     }
 
     void ToggleLamp()
     {
-        if (State == SleepOutcome::InProgress)
-            bLampOn = !bLampOn;
+        if (State != SleepOutcome::InProgress || Cat)
+            return;
+        Lamp = !Lamp;
+        if (Lamp && Fingers > 0)
+        {
+            Cat = (Random() & 1) != 0;
+            Fingers = 0;
+        }
     }
 
-    void Advance(double Seconds)
+    void Shoo()
+    {
+        if (!Covered && State == SleepOutcome::InProgress)
+            Cat = false;
+    }
+
+    void ToggleCovers()
+    {
+        if (State != SleepOutcome::InProgress)
+            return;
+        Covered = !Covered;
+        if (!Covered && Escaped())
+            State = SleepOutcome::Television;
+    }
+
+    // Resolve opportunities at the same cadence on a slow frame and a fast one.
+    void Advance(double Seconds, bool FacingTV = false)
     {
         if (State != SleepOutcome::InProgress || !std::isfinite(Seconds) || Seconds <= 0)
             return;
-        if (bLampOn)
+        Pending += Seconds;
+        while (Pending + 1.e-10 >= Tick && State == SleepOutcome::InProgress)
         {
-            const double TimeToOverload = (Profile.AnxietyFailureThreshold - AnxietyLevel) / Profile.AnxietyRiseRate;
-            const double Elapsed = std::min(Seconds, TimeToOverload);
-            ClosetLevel = std::max(0.0, ClosetLevel - Elapsed * Profile.ClosetRetreatRate);
-            AnxietyLevel = std::min(Profile.AnxietyFailureThreshold, AnxietyLevel + Elapsed * Profile.AnxietyRiseRate);
-            if (TimeToOverload <= Seconds)
+            Pending -= Tick;
+            Update(FacingTV && !Covered);
+        }
+    }
+
+    bool IsLampOn() const { return Lamp; }
+    bool IsCovered() const { return Covered; }
+    bool HasCat() const { return Cat; }
+    bool HasTV() const { return !StoryNight || StoryNight >= 5; }
+    bool Escaped() const { return Stage == 4; }
+    bool IsWarning() const { return Opening >= 1 - Profile.WarningSeconds * Rate(); }
+    double Anxiety() const { return Distress; }
+    double Closet() const { return Opening; }
+    double Hands() const { return Fingers; }
+    int TVStage() const { return Stage; }
+    double Progress() const { return Rest / Profile.SleepDuration; }
+    SleepOutcome Outcome() const { return State; }
+    double OpportunityRate() const { return .48 + .24 * Difficulty; }
+
+  private:
+    static constexpr double Tick = 1. / 60;
+    SleepProfile Profile;
+    SleepOutcome State = SleepOutcome::InProgress;
+    std::mt19937 Random;
+    int StoryNight = 0, Difficulty = 0, Stage = 0;
+    double Pending = 0, Rest = 0, Opening = 0, Distress = .15, Fingers = 0, Neglect = 0, Gaze = 0, Quiet = 0;
+    bool Lamp = false, Moving = false, Covered = false, Cat = false;
+
+    double Rate() const { return Profile.ClosetAdvanceRate / Profile.ClosetFailureThreshold; }
+
+    bool Roll(double Weight)
+    {
+        return Random() < (1 - std::exp(-OpportunityRate() * Weight * Tick)) * (double(Random.max()) + 1);
+    }
+
+    void WatchTV(bool Watching)
+    {
+        if (!HasTV())
+            return;
+        if (Watching && Escaped())
+        {
+            State = SleepOutcome::Television;
+            return;
+        }
+        if (Escaped())
+            return;
+        if (Watching)
+        {
+            Gaze += Tick;
+            if (Gaze >= .35)
             {
-                AnxietyLevel = Profile.AnxietyFailureThreshold;
-                State = SleepOutcome::Anxiety;
+                Neglect = 0;
+                Stage = std::max(0, Stage - 1);
+                Gaze = 0;
             }
             return;
         }
-
-        const double TimeToAttack = (Profile.ClosetFailureThreshold - ClosetLevel) / Profile.ClosetAdvanceRate;
-        const double SettlingStarts = std::max(0.0, (AnxietyLevel - .65 * Profile.AnxietyFailureThreshold) /
-                                                       Profile.AnxietyRecoveryRate);
-        const double SettlingLimit = std::min(.8 * Profile.ClosetFailureThreshold, WarningLevel());
-        const double SettlingEnds = (SettlingLimit - ClosetLevel) / Profile.ClosetAdvanceRate;
-        const double TimeToSleep = SettlingStarts + Profile.SleepDuration - RestedSeconds;
-        const bool FallsAsleep = TimeToSleep <= SettlingEnds && TimeToSleep <= Seconds && TimeToSleep < TimeToAttack;
-        const double Elapsed = FallsAsleep ? TimeToSleep : std::min(Seconds, TimeToAttack);
-        AnxietyLevel = std::max(0.0, AnxietyLevel - Elapsed * Profile.AnxietyRecoveryRate);
-        ClosetLevel = std::min(Profile.ClosetFailureThreshold, ClosetLevel + Elapsed * Profile.ClosetAdvanceRate);
-        RestedSeconds += std::max(0.0, std::min(Elapsed, SettlingEnds) - SettlingStarts);
-        if (FallsAsleep)
+        Gaze = 0;
+        Neglect += Tick;
+        if (Neglect >= 2.65 - .17 * Difficulty && Roll(1.3))
         {
-            RestedSeconds = Profile.SleepDuration;
-            State = SleepOutcome::Asleep;
+            ++Stage;
+            Neglect = 0;
+        }
+    }
+
+    void Update(bool Watching)
+    {
+        WatchTV(Watching);
+        if (State != SleepOutcome::InProgress)
+            return;
+        if (Lamp)
+        {
+            Quiet = 0;
+            Opening = std::max(0., Opening - Tick * Profile.ClosetRetreatRate / Profile.ClosetFailureThreshold);
+            if (!Opening)
+                Moving = false;
+        }
+        if (!Lamp)
+        {
+            Quiet += Tick;
+            if (!Moving && (Roll(1) || Quiet >= 2.15))
+                Moving = true;
+            if (Moving)
+                Opening = std::min(1., Opening + Tick * Rate());
+            if (StoryNight != 1 && StoryNight != 2 && (Fingers > 0 || Roll(.35)))
+                Fingers = std::min(1., Fingers + Tick * (.21 + Difficulty * .03));
+            Rest = std::min(Profile.SleepDuration, Rest + Tick);
+        }
+        const double Exposure = .024 * Difficulty + .035 * Fingers;
+        const double Change = (Lamp ? Profile.AnxietyRiseRate : -Profile.AnxietyRecoveryRate) /
+                              Profile.AnxietyFailureThreshold;
+        Distress = std::clamp(Distress + Tick * (Covered ? -.31 : Change + Exposure), 0., 1.);
+        if (Distress >= 1)
+        {
+            State = SleepOutcome::Anxiety;
             return;
         }
-        if (TimeToAttack <= Seconds)
+        if (Opening >= 1)
         {
-            ClosetLevel = Profile.ClosetFailureThreshold;
             State = SleepOutcome::Presence;
+            return;
+        }
+        if (Rest + 1.e-9 >= Profile.SleepDuration)
+        {
+            Rest = Profile.SleepDuration;
+            State = SleepOutcome::Asleep;
         }
     }
-
-    bool IsLampOn() const { return bLampOn; }
-    bool IsWarning() const { return ClosetLevel >= WarningLevel(); }
-    double Anxiety() const { return AnxietyLevel / Profile.AnxietyFailureThreshold; }
-    double Closet() const { return ClosetLevel / Profile.ClosetFailureThreshold; }
-    double Progress() const { return RestedSeconds / Profile.SleepDuration; }
-    SleepOutcome Outcome() const { return State; }
-
-  private:
-    double WarningLevel() const
-    {
-        return Profile.ClosetFailureThreshold - Profile.WarningSeconds * Profile.ClosetAdvanceRate;
-    }
-
-    SleepProfile Profile;
-    double AnxietyLevel = .15, ClosetLevel = 0, RestedSeconds = 0;
-    bool bLampOn = false;
-    SleepOutcome State = SleepOutcome::InProgress;
 };
 } // namespace SA

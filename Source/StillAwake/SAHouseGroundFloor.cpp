@@ -39,9 +39,11 @@ void ASAHouse::BuildGroundFloor()
     };
     AddFloor({-110, 0, 0}, {220, 520, 0}, TEXT("grout"));
     LayWood({216, 0, 0}, {432, 940, 0});
-    TileFloor({777, -305, 0}, {690, 330, 0});
-    LayWood({777, 165, 0}, {690, 610, 0});
-    LayWood({1338, -252.5, 0}, {432, 435, 0});
+    TileFloor({538, -305, 0}, {212, 330, 0});
+    LayWood({538, 165, 0}, {212, 610, 0});
+    TileFloor({936.5, -252.5, 0}, {585, 435, 0});
+    LayWood({883, 217.5, 0}, {478, 505, 0});
+    LayWood({1391.5, -252.5, 0}, {325, 435, 0});
     AddFloor({1338, 217.5, 0}, {432, 505, 0}, TEXT("walnut"));
     TileFloor({1707, -332.5, 0}, {306, 595, 0});
     AddFloor({2185, -415, 0}, {650, 760, 0}, TEXT("grout"));
@@ -65,7 +67,8 @@ void ASAHouse::BuildGroundFloor()
     {
         WallX(X, Y - Width / 2, Y + Width / 2, 0, 90);
         WallX(X, Y - Width / 2, Y + Width / 2, 222, 342);
-        Box(Shell, {X, Y, 156}, {5, Width, 132}, TEXT("glass"));
+        AddPane(Shell, {X, Y, 156}, {5, Width, 132});
+        AddCurtains(Shell, {X, Y, 0}, Width, -90);
         for (float Z : {90.f, 156.f, 222.f})
             Box(Shell, {X, Y, Z}, {27, Width + 10, 5}, TEXT("white"), false);
         for (float YOffset : {-Width / 2, 0.f, Width / 2})
@@ -75,7 +78,9 @@ void ASAHouse::BuildGroundFloor()
     {
         WallY(Y, X - Width / 2, X + Width / 2, 0, 90);
         WallY(Y, X - Width / 2, X + Width / 2, 222, 342);
-        Box(Shell, {X, Y, 156}, {Width, 5, 132}, TEXT("glass"));
+        AddPane(Shell, {X, Y, 156}, {Width, 5, 132});
+        if (X > 1122)
+            AddCurtains(Shell, {X, Y, 0}, Width, 0);
         for (float Z : {90.f, 156.f, 222.f})
             Box(Shell, {X, Y, Z}, {Width + 10, 27, 5}, TEXT("white"), false);
         for (float XOffset : {-Width / 2, 0.f, Width / 2})
@@ -91,11 +96,11 @@ void ASAHouse::BuildGroundFloor()
     WallX(0, 381, 470);
     Door(TEXT("front.door"), {0, -48, 0}, 0);
 
-    WallY(-470, 0, 659);
-    GlazeY(739, -470, 160);
-    WallY(-470, 819, 1202);
-    GlazeY(1330, -470, 256);
-    WallY(-470, 1458, 1554);
+    WallY(-470, 0, 465);
+    GlazeY(568, -470, 206);
+    WallY(-470, 671, 1242);
+    GlazeY(1370, -470, 256);
+    WallY(-470, 1498, 1554);
     WallY(470, 0, 680);
     for (float X : {760.f, 1034.f})
     {
@@ -125,9 +130,7 @@ void ASAHouse::BuildGroundFloor()
     WallY(-257, 605, 635);
     AddRoomDoor(TEXT("powder.door"), {509, -257, 0}, -90);
 
-    WallX(1122, -470, -432);
-    WallX(1122, -432, -140, 218, 342);
-    WallX(1122, -140, 12);
+    WallX(1122, -35, 12);
     WallX(1122, 12, 108, 208, 342);
     WallX(1122, 108, 470);
     Door(TEXT("back.door"), {1122, 108, 0}, 180);
@@ -137,8 +140,6 @@ void ASAHouse::BuildGroundFloor()
     AddRoomDoor(TEXT("breakfast.deck.door"), {1256, -35, 0}, -90);
 
     WallX(1554, -630, -466);
-    WallX(1554, -466, -340, 218, 342);
-    WallX(1554, -340, -178);
     WallX(1554, -54, -35);
     WallY(-630, 1554, 1860);
     WallY(-35, 1554, 2510);
@@ -170,7 +171,49 @@ void ASAHouse::BuildGroundFloor()
             Box(Bay, {-4, 0, Z}, {2, 267, 3}, TEXT("steel"), false);
     }
 
+    auto AddPaneling = [&](FVector Start, double Yaw, double Length)
+    {
+        const int Count = FMath::Max(1, FMath::RoundToInt(Length / 78));
+        const double Width = Length / Count;
+        const FRotator Facing(0, Yaw, 0);
+        for (int Index = 0; Index < Count; ++Index)
+        {
+            const FVector Center = Start + Facing.RotateVector({(Index + .5) * Width, 0, 0});
+            auto *Panel = AddFurnishing(Shell, TEXT("House/SM_Wainscot"), Center, false);
+            Panel->SetRelativeRotation(Facing);
+            Panel->SetRelativeScale3D({Width / 78, 1, 1});
+        }
+    };
+    AddPaneling({179, -101, 0}, 0, 253);
+    AddPaneling({235, 101, 0}, 180, 226);
+    AddPaneling({10, -459, 0}, 0, 411);
+    AddPaneling({421, 459, 0}, 180, 410);
+    AddPaneling({421, 121, 0}, 90, 338);
+    AddPaneling({1229, -459, 0}, 0, 310);
+
+    // Match the door casings at the open entrances to the study and dining room.
+    auto TrimOpening = [&](double X, double Y, double Width)
+    {
+        for (double Side : {-1., 1.})
+            Box(Shell, {X + Side * (Width / 2 + 3), Y, 109}, {9, 24, 218}, TEXT("white"), false);
+        Box(Shell, {X, Y, 222}, {Width + 16, 24, 10}, TEXT("white"), false);
+        Box(Shell, {X, Y, 228}, {Width + 21, 27, 4}, TEXT("white"), false);
+    };
+    TrimOpening(121.5, -112, 115);
+    TrimOpening(299, 112, 128);
+    for (double Side : {-1., 1.})
+    {
+        Box(Shell, {216, Side * 100, 314}, {432, 7, 12}, TEXT("white"), false);
+        Box(Shell, {216, Side * 97, 318}, {432, 8, 4}, TEXT("white"), false);
+        Box(Shell, {216, Side * 457, 314}, {432, 9, 12}, TEXT("white"), false);
+        Box(Shell, {12, Side * 291, 314}, {7, 340, 12}, TEXT("white"), false);
+    }
+    Box(Shell, {1111.5, 285, 156}, {2, 350, 310}, TEXT("bedroomPaint"), false);
+    Box(Shell, {1110, 285, 309}, {7, 351, 11}, TEXT("white"), false);
+
     auto *Porch = Group(TEXT("porch.front"));
+    AddFurnishing(Porch, TEXT("House/SM_PottedPalm"), {-64, -182, 0}, false);
+    AddFurnishing(Porch, TEXT("House/SM_PottedPalm"), {-174, 201, 0}, false)->SetRelativeScale3D(FVector(.82));
     Box(Porch, {-110, 0, 316}, {230, 530, 15}, TEXT("wood"));
     for (float Y : {-248.f, 248.f})
     {
@@ -185,6 +228,9 @@ void ASAHouse::BuildGroundFloor()
     Box(Porch, {-50, 0, .8}, {84, 138, 1.6}, TEXT("jute"), false);
 
     auto *Deck = Group(TEXT("porch.back"), {1122, -35, 0});
+    AddFurnishing(Deck, TEXT("House/SM_PottedPalm"), {65, 432, 1.6}, false)->SetRelativeScale3D(FVector(1.27));
+    AddFurnishing(Deck, TEXT("House/SM_PottedPalm"), {375, 86, 1.6}, false);
+
     Box(Deck, {48, 99, 327}, {106, 208, 13}, TEXT("oak"));
     for (int Row = 0; Row < 28; ++Row)
         Box(Deck, {216, (Row + .5) * 18, .8}, {432, 17.6, 1.6}, TEXT("oak"), false);

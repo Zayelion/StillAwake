@@ -1,4 +1,6 @@
 #include "SAData.h"
+#include "SAChores.h"
+#include "Core/SAStory.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -125,6 +127,58 @@ bool FSAContent::LoadCycles(const FJsonObject &Root, FString &Error)
     return true;
 }
 
+bool FSAContent::LoadDays(const FJsonObject &Root, FString &Error)
+{
+    Days.Reset();
+    Chores.Reset();
+    const TSharedPtr<FJsonObject> *Labels;
+    const TArray<TSharedPtr<FJsonValue>> *Records;
+    Error = TEXT("The daily routine is incomplete.");
+    if (!Root.TryGetObjectField(TEXT("chores"), Labels) || !Root.TryGetArrayField(TEXT("days"), Records) ||
+        Records->Num() != SA::LastDay)
+        return false;
+    for (const auto &Pair : (*Labels)->Values)
+    {
+        FString Name;
+        if (!Pair.Value->TryGetString(Name) || Name.IsEmpty())
+            return false;
+        Chores.Add(FString(*Pair.Key), Name);
+    }
+    for (int I = 0; I < SA::ChoreCount; ++I)
+        if (!Chores.Contains(GetChoreId(SA::Chore(I))))
+            return false;
+    for (const auto &Record : *Records)
+    {
+        const int Number = Days.Num() + 1;
+        const auto Object = Record->AsObject();
+        FSADay Day;
+        if (!Object || !Object->TryGetStringArrayField(TEXT("tasks"), Day.Tasks) || Day.Tasks.IsEmpty() ||
+            !Object->TryGetStringField(TEXT("messages"), Day.Messages) || Day.Messages.IsEmpty() ||
+            !Object->TryGetStringField(TEXT("entry"), Day.Entry) || Day.Entry.IsEmpty())
+            return false;
+        for (int Index = 0; Index < Day.Tasks.Num(); ++Index)
+            if (!Chores.Contains(Day.Tasks[Index]) || Day.Tasks.Find(Day.Tasks[Index]) != Index)
+                return false;
+        Object->TryGetStringField(TEXT("thought"), Day.Thought);
+        Object->TryGetStringField(TEXT("copy"), Day.Copy);
+        Object->TryGetStringField(TEXT("email"), Day.Email);
+        Object->TryGetStringField(TEXT("reminder"), Day.Reminder);
+        if (Number < SA::LastDay)
+        {
+            Day.Profile = SleepProfiles[FMath::Clamp(Number - 2, 0, 4)];
+            // Leave enough time for a lamp response even during the faster late-night pushes.
+            Day.Profile.WarningSeconds = FMath::Max(1.55, Day.Profile.WarningSeconds);
+            Day.Profile.AnxietyRecoveryRate = FMath::Max(.135, Day.Profile.AnxietyRecoveryRate);
+            if (!ReadPositiveNumber(*Object, TEXT("duration"), Day.Profile.SleepDuration) ||
+                !Object->TryGetStringField(TEXT("night"), Day.Night) || Day.Night.IsEmpty())
+                return false;
+        }
+        Days.Add(MoveTemp(Day));
+    }
+    Error.Reset();
+    return true;
+}
+
 bool FSAContent::Load(FString &Error)
 {
     FString Text;
@@ -222,5 +276,5 @@ bool FSAContent::Load(FString &Error)
         Error = TEXT("The authored libraries are empty.");
         return false;
     }
-    return LoadCycles(*Root, Error);
+    return LoadCycles(*Root, Error) && LoadDays(*Root, Error);
 }

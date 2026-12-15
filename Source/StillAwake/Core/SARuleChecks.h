@@ -2,6 +2,8 @@
 #include "SACycleRules.h"
 #include "SARules.h"
 #include "SASprintHorror.h"
+#include "SAStory.h"
+#include "SAChores.h"
 namespace SA
 {
 struct CheckResult
@@ -18,6 +20,38 @@ inline CheckResult RunChecks()
         if (!Valid)
             R.Errors.push_back(Name);
     };
+    std::array<bool, ChoreCount> JobsSeen{};
+    for (int Seed = 0; Seed < 512; ++Seed)
+    {
+        const auto Plan = PlanChores(Seed);
+        Check(Plan == PlanChores(Seed), "Repeatable chore rotation");
+        std::array<int, ChoreCount> Counts{}, Places{};
+        int Extras = 0;
+        for (int Day = 0; Day < 8; ++Day)
+        {
+            std::array<bool, ChoreCount> Today{};
+            for (auto [Job, Place] : Plan[Day])
+            {
+                const int I = int(Job);
+                Check(!Today[I] && Place >= 0 && Place < 4, "Unique chore and valid room");
+                Today[I] = JobsSeen[I] = true;
+                if (I >= RegularCount)
+                    ++Extras;
+                if (Day == 7)
+                    continue;
+                ++Counts[I];
+                Places[I] |= 1 << Place;
+            }
+            Check(!Today[int(Chore::Bed)] || !Today[int(Chore::Sheets)], "Separate bedding jobs");
+            Check(Plan[Day].size() <= 5, "List fits paper");
+            if (Day == 6)
+                Check(Extras == 1, "Weekly deep clean");
+        }
+        Check(Extras == 2 && !Counts[int(Plan[7].back().Job)], "Different deep clean in partial week");
+        for (int I = 0; I < RegularCount; ++I)
+            Check(Counts[I] == 2 && (Places[I] & (Places[I] - 1)), "Two visits in distinct locations");
+    }
+    Check(std::all_of(JobsSeen.begin(), JobsSeen.end(), [](bool B) { return B; }), "Full chore pool reachable");
     for (bool Anomaly : {false, true})
         for (auto Door : {ExitChoice::Front, ExitChoice::Back})
         {
@@ -142,7 +176,8 @@ inline CheckResult RunChecks()
         Profile.ClosetAdvanceRate *= 1.08;
         Sleep Bed;
         Bed.Reset(Profile);
-        Bed.Advance(Profile.ClosetFailureThreshold / Profile.ClosetAdvanceRate - Profile.WarningSeconds + .01);
+        for (int Step = 0; Step < 300 && !Bed.IsWarning(); ++Step)
+            Bed.Advance(.05, true);
         Check(Bed.IsWarning() && Bed.Outcome() == SleepOutcome::InProgress && Bed.Progress() > 0,
               "Darkness gives time to react before presence failure");
         const double Threat = Bed.Closet(), Anxiety = Bed.Anxiety(), Progress = Bed.Progress();
@@ -151,7 +186,7 @@ inline CheckResult RunChecks()
         Check(Bed.IsLampOn() && Bed.Closet() < Threat && Bed.Closet() > 0 && Bed.Anxiety() > Anxiety &&
                   Bed.Progress() == Progress,
               "Light gradually retreats the threat and raises anxiety without advancing sleep");
-        Bed.Advance(20);
+        Bed.Advance(20, true);
         Check(Bed.Outcome() == SleepOutcome::Anxiety && Bed.Anxiety() == 1, "Leaving the lamp on causes overload");
         Bed.Reset(Profile);
         Check(!Bed.IsLampOn() && Bed.Anxiety() == .15 && Bed.Closet() == 0 && Bed.Progress() == 0,
@@ -161,13 +196,107 @@ inline CheckResult RunChecks()
         Bed.Reset(Profile);
         for (int Step = 0; Step < 2400 && Bed.Outcome() == SleepOutcome::InProgress; ++Step)
         {
+            if (Bed.HasCat())
+                Bed.Shoo();
             if ((!Bed.IsLampOn() && Bed.Closet() >= .75) || (Bed.IsLampOn() && Bed.Closet() <= .45))
                 Bed.ToggleLamp();
-            Bed.Advance(.05);
+            Bed.Advance(.05, true);
         }
         Check(Bed.Outcome() == SleepOutcome::Asleep && Bed.Progress() == 1,
               "Active lamp management can win at the final-night pressure");
     }
+    Story Run;
+    for (int Day = 1; Day <= LastDay; ++Day)
+    {
+        Run.Begin(Day, 2);
+        Check(!Run.CanSleep() && !Run.Entry && !Run.Messages, "Mornings reset the previous day's progress");
+        Run.List = true;
+        Run.Done[1] = true;
+        Check(Run.HasMessage() == (Day == LastDay), "Only the last morning skips chores");
+        Run.Done[0] = true;
+        const bool NeedsClue = Day == 1 || (Day >= 3 && Day <= 6);
+        Check(Run.CanInvestigate() == NeedsClue && Run.HasMessage() != NeedsClue, "Required discoveries gate messages");
+        Run.Clue = true;
+        Run.Messages = true;
+        Check(!Run.CanSleep(), "The bedside entry precedes sleep");
+        Run.Entry = true;
+        Check(Run.CanSleep() == (Day < LastDay), "No ninth night");
+    }
+    Sleep Easy, Late;
+    Easy.Reset(Profiles[0], 2);
+    Late.Reset(Profiles[4], 7);
+    Check(Late.OpportunityRate() > 3 * Easy.OpportunityRate(), "Later nights offer more movement");
+    bool SawCat = false, SawNothing = false;
+    for (unsigned Seed = 0; Seed < 64; ++Seed)
+    {
+        Sleep Fast, Slow;
+        Fast.Reset(Profiles[4], 7, Seed);
+        Slow.Reset(Profiles[4], 7, Seed);
+        Fast.Advance(3);
+        for (int Frame = 0; Frame < 144; ++Frame)
+            Slow.Advance(1. / 48);
+        Check(Fast.Hands() == Slow.Hands() && Fast.Closet() == Slow.Closet() && Fast.TVStage() == Slow.TVStage(),
+              "Movement opportunities are independent of frame rate");
+        if (Fast.Hands() > 0)
+        {
+            Fast.ToggleLamp();
+            Check(Fast.Hands() == 0, "Light clears creeping hands");
+            SawCat |= Fast.HasCat();
+            SawNothing |= !Fast.HasCat();
+            if (Fast.HasCat())
+            {
+                Fast.ToggleLamp();
+                Check(Fast.IsLampOn(), "Cat blocks the switch");
+                Fast.Shoo();
+                Fast.ToggleLamp();
+                Check(!Fast.IsLampOn(), "Shoo releases the switch");
+            }
+        }
+        for (int Night = 1; Night <= 8; ++Night)
+        {
+            auto Profile = Profiles[std::clamp(Night - 2, 0, 4)];
+            Profile.SleepDuration = 12 + Night * 3;
+            Fast.Reset(Profile, Night, Seed);
+            for (int I = 0; I < 3000 && Fast.Outcome() == SleepOutcome::InProgress; ++I)
+            {
+                if (Fast.IsCovered() && (Fast.Anxiety() < .12 || Fast.TVStage() >= 2))
+                    Fast.ToggleCovers();
+                if (Fast.HasCat() && !Fast.IsCovered())
+                    Fast.Shoo();
+                if (!Fast.IsCovered() && Fast.Anxiety() > .62 && !Fast.HasCat() && !Fast.TVStage())
+                    Fast.ToggleCovers();
+                if ((!Fast.IsLampOn() && Fast.Closet() >= .7) || (Fast.IsLampOn() && Fast.Closet() <= .08))
+                    Fast.ToggleLamp();
+                Fast.Advance(.05, Fast.TVStage() > 0);
+            }
+            Check(Fast.Outcome() == SleepOutcome::Asleep, "Bedside strategy reaches dawn");
+        }
+    }
+    Check(SawCat && SawNothing, "Both hands outcomes occur");
+    Late.ToggleLamp();
+    Late.Advance(1);
+    const double Lit = Late.Anxiety();
+    Late.ToggleCovers();
+    Late.Advance(.9);
+    Check(Late.Anxiety() < Lit && Late.Progress() == 0, "Covered recovery with the lamp on");
+    Late.Advance(30, true);
+    Check(Late.Escaped() && Late.Outcome() == SleepOutcome::InProgress, "Covered gaze cannot stop the TV escape");
+    Late.ToggleCovers();
+    Check(Late.Outcome() == SleepOutcome::Television, "Lowering covers after escape triggers the attack");
+    Late.Reset(Profiles[4], 7);
+    Late.Advance(4);
+    Check(Late.TVStage() > 0, "Television advances in stages");
+    Late.Advance(1.2, true);
+    Check(!Late.TVStage(), "Attention drives the figure back");
+    auto SlowCloset = Profiles[0];
+    SlowCloset.ClosetAdvanceRate = .01;
+    SlowCloset.SleepDuration = 45;
+    Late.Reset(SlowCloset, 5);
+    Late.Advance(25);
+    Check(Late.Escaped() && Late.Outcome() == SleepOutcome::InProgress, "Looking away delays the attack");
+    Late.Advance(.05, true);
+    Check(Late.Outcome() == SleepOutcome::Television, "Looking at an empty screen triggers the attack");
+
     SprintHorror Glimpses;
     Glimpses.Advance(3, false);
     Glimpses.Advance(.85, true);

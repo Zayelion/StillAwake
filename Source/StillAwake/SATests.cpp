@@ -47,6 +47,28 @@ bool FSAContentTest::RunTest(const FString &Parameters)
     TestEqual(TEXT("Six fragments"), C.Stories.Num(), 6);
     TestEqual(TEXT("Three authored hunts"), C.Hunts.Num(), 3);
     TestEqual(TEXT("Five sleep profiles"), C.SleepProfiles.Num(), 5);
+    TestEqual(TEXT("Nine story mornings"), C.Days.Num(), 9);
+    for (int Night = 1; Night <= 8; ++Night)
+    {
+        const auto &Profile = C.Days[Night - 1].Profile;
+        SA::Sleep Bed;
+        Bed.Reset(Profile, Night);
+        if (Bed.IsLampOn()) Bed.ToggleLamp();
+        Bed.Advance(60);
+        TestTrue(TEXT("Ignoring the closet fails a challenge night"), Bed.Outcome() == SA::SleepOutcome::Presence);
+        Bed.Reset(Profile, Night);
+        for (int I = 0; I < 2400 && Bed.Outcome() == SA::SleepOutcome::InProgress; ++I)
+        {
+            if (Bed.HasCat() && Bed.IsCovered()) Bed.ToggleCovers();
+            if (Bed.HasCat()) Bed.Shoo();
+            if (!Bed.HasCat() && ((Bed.Anxiety() > .6 && !Bed.IsCovered()) ||
+                (Bed.Anxiety() < .15 && Bed.IsCovered()))) Bed.ToggleCovers();
+            if ((!Bed.IsLampOn() && Bed.IsWarning()) || (Bed.IsLampOn() && Bed.Closet() <= .17))
+                Bed.ToggleLamp();
+            Bed.Advance(.05, true);
+        }
+        TestTrue(*FString::Printf(TEXT("Lamp response wins night %d"), Night), Bed.Outcome() == SA::SleepOutcome::Asleep);
+    }
     TestEqual(TEXT("Walking is 50 percent faster"), C.WalkSpeed, 300.f);
     TSet<int> Rooms;
     for (const auto &A : C.Anomalies)
@@ -75,12 +97,16 @@ bool FSAContentTest::RunTest(const FString &Parameters)
         Profile.AnxietyRiseRate *= C.Hunts.Last().SleepPressure;
         Profile.ClosetAdvanceRate *= C.Hunts.Last().SleepPressure;
         SA::Sleep Sleep;
-        Sleep.Reset(Profile);
+        Sleep.Reset(Profile, 0, 1926, Index);
         for (int Tick = 0; Tick < 6000 && Sleep.Outcome() == SA::SleepOutcome::InProgress; ++Tick)
         {
+            if (Sleep.HasCat() && Sleep.IsCovered()) Sleep.ToggleCovers();
+            if (Sleep.HasCat()) Sleep.Shoo();
+            if ((!Sleep.IsCovered() && Sleep.Anxiety() > .6) || (Sleep.IsCovered() && Sleep.Anxiety() < .15))
+                Sleep.ToggleCovers();
             if ((!Sleep.IsLampOn() && Sleep.Closet() >= .75) || (Sleep.IsLampOn() && Sleep.Closet() <= .45))
                 Sleep.ToggleLamp();
-            Sleep.Advance(.02);
+            Sleep.Advance(.02, true);
         }
         TestTrue(*FString::Printf(TEXT("Final night can be won with authored profile %d"), Index),
                  Sleep.Outcome() == SA::SleepOutcome::Asleep);

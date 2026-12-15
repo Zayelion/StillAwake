@@ -2,10 +2,12 @@
 #include "SAGameMode.h"
 #include "SACharacter.h"
 #include "SAAudio.h"
+#include "SAHouse.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "CanvasItem.h"
+#include "CanvasTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 void ASAHUD::BeginPlay()
@@ -155,30 +157,50 @@ void ASAHUD::DrawSettings(ASAGameMode *G)
          Muted, 600);
     Button(TEXT("Back"), 1110, 818, 300, [G]() { G->CloseSettings(); });
 }
-void ASAHUD::DrawCaption(const FString &Caption, float Size)
+void ASAHUD::DrawCaption(const FString &Caption, float Size, float Y)
 {
-    Rect(305, 620, 990, 22 + 2.25f * Size, {.02f, .025f, .025f, .8f});
-    Text(Caption, 325, 631, Size, Ink, 950);
+    Rect(305, Y, 990, 22 + 2.25f * Size, {.02f, .025f, .025f, .8f});
+    Text(Caption, 325, Y + 11, Size, Ink, 950);
 }
 void ASAHUD::DrawSleep(const ASAGameMode *G)
 {
     const auto &Sleep = G->Sleep;
     const bool Lamp = Sleep.IsLampOn();
-    const bool Warning = Sleep.IsWarning();
-    Rect(74, 724, 380, 129, {.02f, .025f, .025f, .78f});
-    Text(TEXT("Anxiety"), 94, 738, 19, Ink);
-    Rect(94, 773, 340, 4, {.24f, .25f, .23f, 1});
-    Rect(94, 773, 340 * Sleep.Anxiety(), 4, Ink);
-    Text(TEXT("Falling asleep"), 94, 789, 19, Ink);
-    Rect(94, 824, 340, 4, {.24f, .25f, .23f, 1});
-    Rect(94, 824, 340 * Sleep.Progress(), 4, Accent);
-
-    Rect(500, 724, 650, 129, {.02f, .025f, .025f, .78f});
-    Text(Lamp ? TEXT("E / Click  Switch lamp off") : TEXT("E / Click  Switch lamp on"), 523, 738, 23, Ink, 603);
-    const TCHAR *Status = Lamp ? TEXT("The light pushes it back. Anxiety rises.") : TEXT("In the dark, anxiety eases and the closet opens.");
+    const bool Covered = Sleep.IsCovered();
+    const bool Warning = Sleep.IsWarning() && !Covered;
+    if (Sleep.Outcome() == SA::SleepOutcome::Television)
+        return;
+    Rect(74, 724, 380, 129, {.02f, .025f, .025f, .84f});
+    const auto Meter = [&](const TCHAR *Title, double Amount, float Y, FLinearColor Color)
+    {
+        Text(FString::Printf(TEXT("%s    %.0f%%"), Title, 100 * Amount), 94, Y, 18, Ink);
+        Rect(94, Y + 31, 340, 6, {.24f, .25f, .23f, 1});
+        Rect(94, Y + 31, 340 * Amount, 6, Color);
+    };
+    Meter(TEXT("Sanity"), Sleep.Anxiety(), 738, Sleep.Anxiety() > .72 ? FLinearColor(.86f, .26f, .18f) : Ink);
+    Meter(TEXT("Sleep"), Sleep.Progress(), 789, Accent);
+    Rect(477, 724, 880, 129, {.02f, .025f, .025f, .84f});
+    const TCHAR *Action = Lamp ? TEXT("Lamp off") : TEXT("Lamp on");
+    if (Sleep.HasCat())
+        Action = Covered ? TEXT("Cat on lap") : TEXT("Shoo cat");
+    Text(FString::Printf(TEXT("E / Click    %s         Right-click    %s covers"), Action,
+                         Covered ? TEXT("Lower") : TEXT("Raise")), 502, 742, 21, Ink, 835);
+    const TCHAR *Status = Lamp ? TEXT("Light drives it back. Sanity at 100% ends the night.") :
+                                TEXT("The dark helps you sleep. Watch the closet.");
+    if (Sleep.Hands() > .25)
+        Status = TEXT("Hands at the edge of the bed. Turn on the lamp.");
+    if (Sleep.HasTV() && Sleep.TVStage() >= 1)
+        Status = TEXT("Look right. Keep watching the TV until the figure retreats.");
+    if (Sleep.Anxiety() > .67)
+        Status = TEXT("Pull up the covers to bring sanity down.");
     if (Warning)
-        Status = Lamp ? TEXT("The closet is still open.") : TEXT("The shape is close. Turn the lamp on.");
-    Text(Status, 523, 787, 20, Ink, 603);
+        Status = Lamp ? TEXT("Keep the light on until it retreats.") : TEXT("The closet is open. Turn on the lamp.");
+    if (Sleep.HasCat())
+        Status = TEXT("Shoo the cat before turning off the lamp.");
+    if (Covered)
+        Status = Sleep.HasTV() ? TEXT("Listen for movement. Lower the covers to check the TV.") :
+                                TEXT("Listen for movement. The closet is out of sight.");
+    Text(Status, 502, 790, 20, Ink, 835);
 
     const auto &Settings = G->Save->Settings;
     if (Settings.Captions && Warning && !Lamp)
@@ -189,6 +211,39 @@ void ASAHUD::DrawSleep(const ASAGameMode *G)
     if (!G->Feedback.IsEmpty())
         DrawCaption(G->Feedback, 20 * Settings.SubtitleScale);
 }
+void ASAHUD::DrawPlayerNote(ASAGameMode *Game)
+{
+    DrawRect({.009f, .014f, .016f, 1}, 0, 0, Canvas->SizeX, Canvas->SizeY);
+    const auto Body = [&](const TCHAR *Words, float Y) { Text(Words, 288, Y, 27, Ink); };
+
+    Rect(288, 86, 72, 3, Accent);
+    Text(TEXT("A Note to the Player"), 288, 108, 52, Ink);
+
+    Body(TEXT("Still Awake explores themes of mental health, emotional distress, sleep difficulties,"), 201);
+    Body(TEXT("and frightening or unsettling experiences."), 238);
+
+    Body(TEXT("Some of these themes are drawn from personal experiences. While this game is a"), 300);
+    Body(TEXT("work of fiction, its subject matter may feel familiar or uncomfortable for some players."), 337);
+
+    Body(TEXT("Please take care of yourself while playing. It's okay to pause, step away, or stop"), 399);
+    Body(TEXT("playing if the experience becomes overwhelming."), 436);
+
+    Body(TEXT("And if you're struggling with your mental health, please consider reaching out"), 498);
+    Body(TEXT("to someone you trust or seeking support from a qualified mental health professional."), 535);
+    Body(TEXT("You don't have to deal with everything alone."), 572);
+
+    // Slant just the closing line around its baseline in screen space.
+    FMatrix Italic = FMatrix::Identity;
+    Italic.M[1][0] = -.18;
+    Italic.M[3][0] = .18 * (OffsetY + 661 * Scale);
+    Canvas->Canvas->PushRelativeTransform(Italic);
+    Text(TEXT("Your well-being matters."), 288, 635, 30, {.95f, .72f, .42f});
+    Canvas->Canvas->PopTransform();
+    Text(TEXT("- Toad & Luck Dragon"), 288, 678, 25, Muted);
+
+    Button(TEXT("Continue  [Enter]"), 288, 756, 230, [Game]() { Game->AcknowledgeNote(); });
+}
+
 void ASAHUD::DrawHUD()
 {
     Super::DrawHUD();
@@ -211,6 +266,11 @@ void ASAHUD::DrawHUD()
     }
     if (!G->Save)
         return;
+    if (G->Stage == ESAStage::PlayerNote)
+    {
+        DrawPlayerNote(G);
+        return;
+    }
     if (G->bSettings)
     {
         DrawSettings(G);
@@ -221,8 +281,9 @@ void ASAHUD::DrawHUD()
         Rect(0, 0, 1600, 900, {.025f, .032f, .035f, .68f});
         Text(TEXT("T O A D  &  L U C K D R A G O N"), 116, 105, 17, Muted);
         Text(TEXT("S T I L L\nA W A K E"), 110, 180, 84, Ink);
-        Text(TEXT("Check the house. Then try to sleep."), 116, 430, 25, Muted);
-        Button(TEXT("New game"), 116, 530, 350, [G]() { G->NewGame(); });
+        Text(TEXT("A week at home."), 116, 430, 25, Muted);
+        Button(TEXT("New game"), 116, 466, 350, [G]() { G->NewGame(); });
+        Button(TEXT("Anomaly hunts"), 116, 530, 350, [G]() { G->StartInspections(); });
         Button(TEXT("Settings"), 116, 594, 350, [G]() { G->Settings(); });
         Button(TEXT("Quit"), 116, 658, 350, [G]() { G->QuitGame(); });
         Text(G->BuildInfo.FormatLabel(), 116, 845, 22, Ink);
@@ -244,9 +305,30 @@ void ASAHUD::DrawHUD()
         Button(TEXT("Quit"), 575, 583, 450, [G]() { G->QuitGame(); });
         return;
     }
+    if (G->Stage == ESAStage::Day)
+    {
+        DrawDay(G);
+        if (G->Fade > 0)
+            DrawRect({0, 0, 0, G->Fade}, 0, 0, Canvas->SizeX, Canvas->SizeY);
+        return;
+    }
+    if (G->Stage == ESAStage::Dawn)
+    {
+        DrawRect({0, 0, 0, G->Fade}, 0, 0, Canvas->SizeX, Canvas->SizeY);
+        return;
+    }
+    // Let the pickup or the hands bracing on the bed read before covering the scene.
+    if ((G->bNewspaper || G->bJournal || G->Stage == ESAStage::HuntResult) &&
+        G->Character() && G->Character()->IsReaching())
+        return;
     if (G->Stage == ESAStage::HuntResult)
     {
         DrawRect({0, 0, 0, .82f}, 0, 0, Canvas->SizeX, Canvas->SizeY);
+        if (G->Story.Day)
+        {
+            Text(FString::Printf(TEXT("Night %d"), G->Story.Day), 745, 420, 32, Ink);
+            return;
+        }
         const TCHAR *Line = TEXT("The house still feels unfamiliar.");
         if (G->HuntResult.Performance >= 65)
             Line = TEXT("The house feels a little more familiar.");
@@ -261,14 +343,29 @@ void ASAHUD::DrawHUD()
     if (G->Stage == ESAStage::SleepFailed)
     {
         DrawRect({0, 0, 0, .91f}, 0, 0, Canvas->SizeX, Canvas->SizeY);
-        const bool Anxiety = G->Sleep.Outcome() == SA::SleepOutcome::Anxiety;
-        Text(Anxiety ? TEXT("The light kept you awake.") : TEXT("The closet opened too far."), 550, 288, 32, Ink, 620);
+        const TCHAR *Reason = TEXT("The closet opened too far.");
+        if (G->Sleep.Outcome() == SA::SleepOutcome::Anxiety)
+            Reason = TEXT("Sanity reached 100%.");
+        if (G->Sleep.Outcome() == SA::SleepOutcome::Television)
+            Reason = TEXT("He got out of the TV.");
+        Text(Reason, 550, 288, 32, Ink, 620);
         Button(TEXT("Try to sleep again"), 570, 412, 460, [G]() { G->RetrySleep(); });
         Button(TEXT("Return to title"), 570, 480, 460, [G]() { G->Title(); });
         return;
     }
     if (G->Stage == ESAStage::Ending)
     {
+        if (G->Story.Day)
+        {
+            DrawRect(FLinearColor::Black, 0, 0, Canvas->SizeX, Canvas->SizeY);
+            if (G->EndingAge < 6)
+                DrawPhoto(G, 500, 50, 800);
+            if (G->EndingAge >= 7.5f)
+                Text(TEXT("S T I L L   A W A K E"), 568, 382, 54, Ink);
+            if (G->EndingAge >= 9)
+                Button(TEXT("Return to title"), 610, 620, 380, [G]() { G->Title(); });
+            return;
+        }
         DrawRect({0, 0, 0, FMath::Max(.52f, 1 - G->EndingAge * .28f)}, 0, 0, Canvas->SizeX, Canvas->SizeY);
         if (G->EndingAge >= 1)
         {
@@ -287,25 +384,26 @@ void ASAHUD::DrawHUD()
         Text(TEXT("Click / E / Esc to close"), 235, 798, 20, {.25f, .21f, .17f}, 1130);
         return;
     }
+    // Keep the lower half of the hunt view clear for the hands and held stickers.
     Rect(798, 448, 4, 4, G->Prompt.IsEmpty() ? FLinearColor(.8f, .78f, .7f, .6f) : Ink);
     if (!G->Prompt.IsEmpty())
     {
-        Rect(420, 539, 800, 55, {.02f, .025f, .025f, .72f});
-        Text(G->Prompt, 440, 551, 21, Ink, 760);
+        Rect(420, 306, 800, 55, {.02f, .025f, .025f, .72f});
+        Text(G->Prompt, 440, 318, 21, Ink, 760);
     }
     if (!G->Feedback.IsEmpty() && G->CanMove())
-        DrawCaption(G->Feedback, 20 * G->Save->Settings.SubtitleScale);
+        DrawCaption(G->Feedback, 20 * G->Save->Settings.SubtitleScale, 190);
     if (!G->Caption.IsEmpty() && G->Save->Settings.Captions && G->CanMove())
     {
-        Rect(980, 772, 550, 52, {.02f, .025f, .025f, .72f});
-        Text(G->Caption, 1000, 783, 20 * G->Save->Settings.SubtitleScale, Ink, 510);
+        Rect(980, 48, 550, 52, {.02f, .025f, .025f, .72f});
+        Text(G->Caption, 1000, 59, 20 * G->Save->Settings.SubtitleScale, Ink, 510);
     }
     FString Guide = G->Guidance();
     if (!Guide.IsEmpty())
     {
-        Rect(74, 724, 860, 110, {.02f, .025f, .025f, .72f});
-        Text(FString::Printf(TEXT("Night %d of %d"), G->Cycle + 1, SA::CycleCount), 94, 739, 18, Ink, 820);
-        Text(Guide, 94, 772, 21, Ink, 820);
+        Rect(74, 48, 860, 110, {.02f, .025f, .025f, .72f});
+        Text(FString::Printf(TEXT("Night %d of %d"), G->Cycle + 1, SA::CycleCount), 94, 63, 18, Ink, 820);
+        Text(Guide, 94, 96, 21, Ink, 820);
     }
     if (G->bJournal)
     {

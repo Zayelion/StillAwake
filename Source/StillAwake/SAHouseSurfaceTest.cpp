@@ -20,10 +20,11 @@ bool FSAHouseSurfaceTest::RunTest(const FString &Parameters)
         return false;
 
     // NullRHI automation loads source data without building a runtime texture resource.
-    TestTrue(TEXT("House atlas is configured for mipmapped power-of-two cooking"),
+    TestTrue(TEXT("House finishes have at least 512 source pixels per tile and cook with mipmaps"),
+             Atlas->Source.GetSizeX() >= 2048 && Atlas->Source.GetSizeY() >= 2048 &&
              Atlas->MipGenSettings == TMGS_SimpleAverage &&
                  Atlas->PowerOfTwoMode == ETexturePowerOfTwoSetting::ResizeToSpecificResolution &&
-                 Atlas->ResizeDuringBuildX == 1024 && Atlas->ResizeDuringBuildY == 1024);
+             Atlas->ResizeDuringBuildX == 2048 && Atlas->ResizeDuringBuildY == 2048);
     const int64 SpriteWidth = Sprites->Source.GetSizeX(), SpriteHeight = Sprites->Source.GetSizeY();
     TestTrue(TEXT("Peripheral sprites retain three square cells"), SpriteHeight > 0 && SpriteWidth == 3 * SpriteHeight);
     TestTrue(TEXT("Peripheral sprites cook as unmipped UI art with alpha"),

@@ -78,7 +78,8 @@ UStaticMeshComponent *ASAHouse::Shape(ASAProp *P, UStaticMesh *Mesh, FVector Pos
     C->SetRelativeLocation(Position);
     C->SetRelativeScale3D(Size / 100);
     C->SetCollisionProfileName(Solid ? TEXT("BlockAll") : TEXT("NoCollision"));
-    C->SetMaterial(0, Materials.FindChecked(Mat));
+    if (!Mat.IsEmpty())
+        C->SetMaterial(0, Materials.FindChecked(Mat));
     C->RegisterComponent();
     return C;
 }
@@ -126,22 +127,9 @@ void ASAHouse::TileFloor(FVector Center, FVector Size, float Yaw)
                     C->AddInstance(FTransform(FQuat::Identity,
                                               FVector(-Size.X / 2 + (X + .5) * TileX,
                                                       -Size.Y / 2 + (Y + .5) * TileY, .3),
-                                              FVector((TileX - 1.5) / 100, (TileY - 1.5) / 100, .008)),
+                                              FVector((TileX - .55) / 100, (TileY - .55) / 100, .008)),
                                    false);
     }
-    FRandomStream Dirt(44 + int(Center.X + Center.Y));
-    for (int I = 0; I < 15; ++I)
-        Shape(P, Sphere,
-              {Dirt.FRandRange(-Size.X * .45f, Size.X * .45f), Dirt.FRandRange(-Size.Y * .45f, Size.Y * .45f), .9f},
-              {Dirt.FRandRange(10, 28), Dirt.FRandRange(6, 16), .15f}, TEXT("dirt"), false);
-}
-void ASAHouse::Table(const FString &Id, FVector Position, FVector Size)
-{
-    auto *P = Group(Id, Position);
-    Box(P, {0, 0, 76}, {Size.X, Size.Y, 7}, TEXT("wood"));
-    for (float X : {-Size.X / 2 + 8, Size.X / 2 - 8})
-        for (float Y : {-Size.Y / 2 + 8, Size.Y / 2 - 8})
-            Box(P, {X, Y, 36}, {6, 6, 72}, TEXT("wood"));
 }
 void ASAHouse::Door(const FString &Id, FVector Hinge, float Yaw)
 {
@@ -155,38 +143,30 @@ void ASAHouse::Door(const FString &Id, FVector Hinge, float Yaw)
 void ASAHouse::Window(float X, bool Opening)
 {
     auto *Frame = Group(FString::Printf(TEXT("window.frame.%d"), int(X)), {X, 465, 165}, -90);
-    Box(Frame, {-8, 0, 0}, {4, 160, 150}, TEXT("night"), false);
     for (float Y : {-80.f, 80.f})
         Box(Frame, {0, Y, 0}, {18, 8, 158}, TEXT("white"));
     for (float Z : {-78.f, 78.f})
         Box(Frame, {0, 0, Z}, {18, 168, 8}, TEXT("white"));
     auto *Sash = Group(Opening ? TEXT("living.window") : TEXT("living.fixedWindow"), {X - 72, 456, 165}, -90);
-    Box(Sash, {0, 72, 0}, {5, 142, 142}, TEXT("glass"));
+    AddPane(Sash, {0, 72, 0}, {5, 142, 142});
     for (float Y : {3.f, 141.f})
         Box(Sash, {4, Y, 0}, {6, 5, 142}, TEXT("white"));
     for (float Z : {-69.f, 0.f, 69.f})
         Box(Sash, {4, 72, Z}, {6, 142, 5}, TEXT("white"));
     Box(Sash, {8, 72, 0}, {8, 5, 138}, TEXT("white"));
-    Box(Frame, {20, 0, 105}, {5, 225, 5}, TEXT("steel"), false);
-    for (float Side : {-1.f, 1.f})
-        for (int I = 0; I < 7; ++I)
-            Shape(Frame, Cylinder, {25, Side * (95 + I * 6), -5}, {12, 12, 210}, TEXT("curtain"), false);
+    auto *Curtains = AddFurnishing(Frame, TEXT("Bedroom/SM_Drapes"), {15, 0, -165}, false);
+    Curtains->SetRelativeRotation({0, -90, 0});
+    Curtains->SetRelativeScale3D({.91, .75, 1.08});
 }
 void ASAHouse::Painting(float X, bool White)
 {
-    auto *Frame = Group(FString::Printf(TEXT("painting.%d"), int(X)), {X, -100, 145}, 90);
-    Box(Frame, {0, 0, 0}, {9, 70, 85}, TEXT("wood"));
-    Box(Frame, {5, 0, 0}, {2, 61, 76}, TEXT("canvas"), false);
+    auto *Frame = Group(FString::Printf(TEXT("painting.%d"), int(X)), {X, -101.5, 145}, 90);
+    Box(Frame, {}, {9, 70, 85}, TEXT("walnut"));
+    Box(Frame, {4.5, 0, 0}, {1, 66, 81}, TEXT("brass"), false);
+    Box(Frame, {5.1, 0, 0}, {1, 64, 79}, TEXT("wood"), false);
+    Box(Frame, {5.7, 0, 0}, {1, 60, 75}, TEXT("brass"), false);
     auto *Cat = Group(White ? TEXT("foyer.whitecat") : TEXT("foyer.blackcat"), {X, -93, 145}, 90);
-    FString Color = White ? TEXT("white") : TEXT("black");
-    Shape(Cat, Sphere, {0, 0, -11}, {3, 29, 43}, Color, false);
-    Shape(Cat, Sphere, {1, 0, 15}, {3, 27, 24}, Color, false);
-    for (float Y : {-9.f, 9.f})
-        Shape(Cat, Cone, {1, Y, 29}, {3, 10, 15}, Color, false);
-    Shape(Cat, Sphere, {0, 19, -26}, {3, 26, 8}, Color, false);
-    // Eyes belong to the frame so the white-cat recolor preserves them.
-    for (float Y : {-6.f, 6.f})
-        Shape(Frame, Sphere, {10, Y, 16}, {2, 3, 4}, TEXT("gold"), false);
+    AddPrint(Cat, White ? TEXT("House/M_IvoryCat") : TEXT("House/M_OnyxCat"), {}, {58, 73}, {0, -90, 90});
 }
 void ASAHouse::Build()
 {
@@ -208,8 +188,8 @@ void ASAHouse::Build()
         Glass, Water, Leather, Porcelain
     };
     // Tile order and reference luminance match HouseSurfaces.png.
-    constexpr float Midtones[] = {.778f, .763f, .522f, .271f, .610f, .473f, .342f, .475f,
-                                  .426f, .687f, .489f, .739f, .250f, .415f, .250f, .776f};
+    constexpr float Midtones[] = {.738f, .727f, .476f, .251f, .594f, .455f, .320f, .479f,
+                                  .387f, .587f, .418f, .719f, .243f, .361f, .226f, .752f};
     auto AddMaterial = [&](const TCHAR *Name, Finish Tile, FLinearColor Color, float Roughness = .74f,
                            float Detail = .72f, FVector2D Period = {44, 44}, float Metallic = 0, float Emission = 0)
     {
@@ -225,7 +205,7 @@ void ASAHouse::Build()
         Materials.Add(Name, M);
     };
     const FVector2D WoodGrain(54, 142);
-    AddMaterial(TEXT("cream"), Finish::Plaster, {.62f, .55f, .43f}, .89f, .83f, {58, 58});
+    AddMaterial(TEXT("cream"), Finish::Plaster, {.52f, .47f, .39f}, .89f, .45f, {63, 63});
     AddMaterial(TEXT("white"), Finish::Paint, {.85f, .83f, .76f}, .65f, .85f, {31, 78});
     AddMaterial(TEXT("ceiling"), Finish::Plaster, {.72f, .69f, .62f}, .9f, .59f, {42, 42});
     AddMaterial(TEXT("wood"), Finish::Walnut, {.16f, .082f, .039f}, .57f, 1.f, WoodGrain);
@@ -233,8 +213,11 @@ void ASAHouse::Build()
     AddMaterial(TEXT("tile0"), Finish::Ceramic, {.64f, .63f, .57f});
     AddMaterial(TEXT("tile1"), Finish::Ceramic, {.71f, .70f, .65f});
     AddMaterial(TEXT("tile2"), Finish::Ceramic, {.59f, .59f, .54f});
+    AddMaterial(TEXT("roseTile"), Finish::Ceramic, {.53f, .255f, .20f}, .39f);
+    AddMaterial(TEXT("umberTile"), Finish::Ceramic, {.115f, .06f, .035f}, .39f);
+    AddMaterial(TEXT("rosePaint"), Finish::Paint, {.53f, .255f, .20f}, .55f);
     AddMaterial(TEXT("grout"), Finish::Grout, {.20f, .20f, .18f}, .93f, .68f, {26, 26});
-    AddMaterial(TEXT("dirt"), Finish::Soil, {.28f, .26f, .20f}, .96f, .88f, {73, 73});
+    AddMaterial(TEXT("soil"), Finish::Soil, {.053f, .066f, .049f}, .96f, .88f, {73, 73});
     AddMaterial(TEXT("black"), Finish::Linen, {.012f, .014f, .018f}, .88f, .6f, {19, 19});
     AddMaterial(TEXT("brown"), Finish::Walnut, {.16f, .075f, .035f}, .68f, .89f, WoodGrain);
     AddMaterial(TEXT("curtain"), Finish::Linen, {.23f, .24f, .25f}, .92f, .74f, {24, 28});
@@ -247,6 +230,7 @@ void ASAHouse::Build()
     AddMaterial(TEXT("night"), Finish::Glass, {.004f, .009f, .018f}, .81f, .47f);
     AddMaterial(TEXT("glass"), Finish::Glass, {.035f, .065f, .10f}, .19f, .85f, {79, 79}, .3f, .12f);
     AddMaterial(TEXT("water"), Finish::Water, {.3f, .48f, .56f}, .17f, .76f, {19, 20});
+    AddMaterial(TEXT("stream"), Finish::Water, {.38f, .62f, .76f}, .13f, .48f, {12, 19}, 0, .28f);
     AddMaterial(TEXT("red"), Finish::Paint, {.5f, .03f, .025f});
     AddMaterial(TEXT("lampGlass"), Finish::Porcelain, {.94f, .79f, .59f}, .45f, .64f, {40, 40}, 0, .32f);
     AddMaterial(TEXT("leather"), Finish::Leather, {.215f, .105f, .063f}, .68f, .88f, {21, 21});
@@ -258,20 +242,19 @@ void ASAHouse::Build()
     AddMaterial(TEXT("linen"), Finish::Linen, {.67f, .63f, .55f}, .94f, .76f, {25, 25});
     AddMaterial(TEXT("sage"), Finish::Linen, {.255f, .34f, .25f}, .88f, .72f, {28, 28});
     AddMaterial(TEXT("slate"), Finish::Paint, {.165f, .23f, .285f}, .72f);
+    AddMaterial(TEXT("nightHands"), Finish::Paint, {.135f, .18f, .22f}, .75f, .5f, {25, 25}, 0, .074f);
     AddMaterial(TEXT("porcelain"), Finish::Porcelain, {.82f, .84f, .80f}, .23f, .92f, {47, 47});
     AddMaterial(TEXT("mirror"), Finish::Glass, {.38f, .47f, .54f}, .16f, .63f, {53, 53}, .58f);
     AddMaterial(TEXT("blush"), Finish::Linen, {.53f, .255f, .20f}, .87f, .75f, {24, 24});
+    AddMaterial(TEXT("bedroomPaint"), Finish::Plaster, {.15f, .242f, .245f}, .86f, .35f, {85, 85});
     AddMaterial(TEXT("stickerPaper"), Finish::Paper, {.93f, .71f, .31f}, .9f, .67f, {18, 18}, 0, .36f);
-    for (int I = 0; I < 4; ++I)
-    {
-        float V = .12f + I * .23f;
-        AddMaterial(*FString::Printf(TEXT("static%d"), I), Finish::Glass, {V, V, V}, .5f, .47f, {16, 16});
-    }
+    BuildExterior();
     BuildGroundFloor();
     Furnish();
     DetailFirstFloor();
     BuildUpstairs();
     BuildSleepScene();
+    BuildStoryProps();
     for (auto P : Groups)
     {
         if (!P->GetAttachParentActor())
@@ -283,122 +266,62 @@ void ASAHouse::Build()
 }
 void ASAHouse::Furnish()
 {
-    Table(TEXT("porch.table"), {-95, 154, 0}, {90, 60, 0});
-    auto *Paper = Group(TEXT("porch.newspaper"), {-95, 154, 81});
-    Box(Paper, {0, 0, 0}, {62, 43, 2}, TEXT("white"));
-    Label(Paper, TEXT("TRYING TO\nKEEP SANE"), {0, 0, 1.5f}, 5, {90, 0, 0})->SetTextRenderColor(FColor(25, 22, 20));
-    Table(TEXT("backporch.table"), {1440, 390, 0}, {60, 90, 0});
-    auto *BackPaper = Group(TEXT("backporch.newspaper"), {1440, 390, 81}, -90);
-    Box(BackPaper, {0, 0, 0}, {62, 43, 2}, TEXT("white"));
-    Label(BackPaper, TEXT("TRYING TO\nKEEP SANE"), {0, 0, 1.5f}, 5, {90, 0, 0})->SetTextRenderColor(FColor(25, 22, 20));
+    auto SetPaper = [&](const TCHAR *TableId, const TCHAR *PaperId, FVector Position, float Yaw)
+    {
+        AddFurnishing(Group(TableId, Position, Yaw), TEXT("House/SM_PorchTable"));
+        auto *Paper = Group(PaperId, Position + FVector(0, 0, 80.5), Yaw);
+        Box(Paper, {}, {62, 43, 2}, TEXT("white"));
+        for (double X : {-27., -5., 25.})
+            Box(Paper, {X, 0, 1.07}, {.18, 39, .1}, TEXT("walnut"), false);
+        Label(Paper, TEXT("TRYING TO\nKEEP SANE"), {10, 0, 1.5}, 4.4, {90, -90, 0})->SetTextRenderColor(FColor(25, 22, 20));
+        AddPrint(Paper, TEXT("House/M_Harbor"), {-16, 0, 1.1}, {18, 23}, {0, 180, 0});
+    };
+    SetPaper(TEXT("porch.table"), TEXT("porch.newspaper"), {-95, 154, 0}, 0);
+    SetPaper(TEXT("backporch.table"), TEXT("backporch.newspaper"), {1440, 390, 1.6}, -90);
     Painting(225, true);
     Painting(397, false);
-    Table(TEXT("foyer.table"), {282, -80, 0}, {172, 43, 0});
-    auto *Book = Group(TEXT("foyer.book"), {301, -83, 82});
-    Box(Book, {0, 0, 0}, {34, 24, 7}, TEXT("blue"));
-    Box(Book, {0, 0, 0}, {30, 25, 4}, TEXT("white"));
-    auto *Clock = Group(TEXT("foyer.clock"), {336, -95, 118}, 90);
-    Shape(Clock, Cylinder, {0, 0, 0}, {40, 40, 9}, TEXT("wood"), false)->SetRelativeRotation({90, 0, 0});
-    Shape(Clock, Sphere, {5, 0, 0}, {3, 33, 33}, TEXT("white"), false);
-    Box(Clock, {8, 0, 6}, {2, 2, 13}, TEXT("black"), false);
-    Box(Clock, {8, 5, 0}, {2, 12, 2}, TEXT("black"), false);
-    Label(Clock, TEXT("12"), {10, 0, 13}, 5)->SetTextRenderColor(FColor::Black);
-    auto *Hooks = Group(TEXT("foyer.hooks"), {150, 101, 195});
-    Box(Hooks, {0, 0, 0}, {109, 8, 16}, TEXT("wood"));
-    for (float X : {-42.f, -14.f, 14.f, 42.f})
-    {
-        Box(Hooks, {X, -10, -5}, {4, 18, 4}, TEXT("steel"), false);
-        Shape(Hooks, Sphere, {X, -18, 0}, {6, 6, 10}, TEXT("steel"), false);
-    }
+    auto *Console = Group(TEXT("foyer.table"), {282, -80, 0});
+    AddFurnishing(Console, TEXT("House/SM_EntryConsole"));
+    AddFurnishing(Console, TEXT("Bedroom/SM_Bouquet"), {-41, 0, 79.5}, false)->SetRelativeScale3D(FVector(.61));
+    AddFurnishing(Group(TEXT("foyer.book"), {301, -83, 82}), TEXT("House/SM_Journal"));
+    AddFurnishing(Group(TEXT("foyer.clock"), {336, -95, 118}, 90), TEXT("House/SM_Clock"), {}, false);
+    AddFurnishing(Group(TEXT("foyer.hooks"), {150, 101, 195}), TEXT("House/SM_Hooks"));
     auto *Coat = Group(TEXT("foyer.raincoat"), {150, 91, 135});
-    Shape(Coat, Sphere, {0, 0, 3}, {60, 18, 100}, TEXT("yellow"), false);
-    for (float X : {-34.f, 34.f})
-        Shape(Coat, Sphere, {X, 0, 17}, {18, 18, 66}, TEXT("yellow"), false)
-            ->SetRelativeRotation({0, 0, X > 0 ? 18.f : -18.f});
-    Shape(Coat, Sphere, {0, 0, 58}, {30, 23, 30}, TEXT("yellow"), false);
-    Box(Coat, {0, -10, 0}, {2, 1, 80}, TEXT("brass"), false);
+    AddFurnishing(Coat, TEXT("House/SM_Raincoat"), {}, false);
     Coat->Visible(false);
+
     auto *Sofa = Group(TEXT("living.sofa"), {785, 239, 0}, 90);
-    Box(Sofa, {0, 0, 30}, {300, 100, 55}, TEXT("brown"));
-    Box(Sofa, {0, 42, 75}, {300, 22, 90}, TEXT("brown"));
-    for (float X : {-140.f, 140.f})
-        Box(Sofa, {X, 0, 65}, {25, 100, 55}, TEXT("brown"));
-    for (float X : {-90.f, 0.f, 90.f})
-        Box(Sofa, {X, -8, 61}, {86, 74, 14}, TEXT("brown"));
+    AddFurnishing(Sofa, TEXT("House/SM_LoungeSofa"));
     auto *Cat = Group(TEXT("living.cat"), {800, 264, 79}, 90);
-    Shape(Cat, Sphere, {0, 0, 0}, {48, 28, 20}, TEXT("black"), false);
-    Shape(Cat, Sphere, {-22, 0, 5}, {23, 23, 22}, TEXT("black"), false);
-    for (float Y : {-8.f, 8.f})
-        Shape(Cat, Cone, {-23, Y, 18}, {11, 10, 15}, TEXT("black"), false);
-    // Closely spaced tapered segments form a continuous curled tail.
-    for (int I = 0; I < 32; ++I)
-    {
-        float A = I * .075f;
-        float Width = 5.f - I * .07f;
-        Shape(Cat, Sphere, {22 + 18 * FMath::Sin(A), -18 + 18 * FMath::Cos(A), -5},
-              {Width, Width, Width}, TEXT("black"), false);
-    }
-    for (float Y : {-6.f, 6.f})
-        Box(Cat, {-33, Y, 6}, {1, 5, 1}, TEXT("curtain"), false);
+    AddFurnishing(Cat, TEXT("House/SM_CurledCat"), {0, 0, -25}, false);
     Cat->Visible(false);
+    auto *Media = Group(TEXT("living.mediaConsole"), {1060, 235, 0}, 180);
+    AddFurnishing(Media, TEXT("House/SM_StereoCredenza"));
+    auto *Hearth = Group(TEXT("living.hearth"), {894, 447, 0});
+    AddFurnishing(Hearth, TEXT("House/SM_StoneHearth"));
     auto *TV = Group(TEXT("living.tv"), {1102, 235, 155}, 180);
-    Box(TV, {0, 0, 0}, {14, 180, 105}, TEXT("black"));
-    Box(TV, {9, 0, 0}, {3, 165, 90}, TEXT("night"), false);
+    AddFurnishing(TV, TEXT("House/SM_LoungeTV"));
     auto *Static = Group(TEXT("living.static"), {1090, 235, 155}, 180);
-    for (int X = 0; X < 18; ++X)
-        for (int Y = 0; Y < 10; ++Y)
-            StaticPixels.Add(Box(Static, {0, -80 + X * 9.f, -40 + Y * 9.f}, {1, 9, 9},
-                                 FString::Printf(TEXT("static%d"), (X + Y) % 4), false));
+    auto *Screen = AddPrint(Static, TEXT("House/M_Interference"), {}, {162, 90}, {0, -90, 90});
+    TVInterference = Screen->CreateDynamicMaterialInstance(0);
     Label(Static, TEXT("wake up"), {3, 0, 0}, 22);
     Static->Visible(false);
-    // Island with an open basin, a faucet and removable dishes.
-    auto *Island = Group(TEXT("kitchen.island"), {870, -275, 0}, 90);
-    Island->SetActorRelativeScale3D({.66, 1, 1});
-    Box(Island, {0, 0, 38}, {160, 200, 76}, TEXT("wood"));
-    Box(Island, {-58, 0, 94}, {64, 220, 8}, TEXT("white"));
-    Box(Island, {58, 0, 94}, {64, 220, 8}, TEXT("white"));
-    Box(Island, {0, -77, 94}, {52, 66, 8}, TEXT("white"));
-    Box(Island, {0, 77, 94}, {52, 66, 8}, TEXT("white"));
-    Box(Island, {0, 0, 80}, {52, 88, 3}, TEXT("steel"), false);
-    for (float X : {-26.f, 26.f})
-        Box(Island, {X, 0, 88}, {3, 88, 16}, TEXT("steel"), false);
-    for (float Y : {-44.f, 44.f})
-        Box(Island, {0, Y, 88}, {52, 3, 16}, TEXT("steel"), false);
-    Shape(Island, Cylinder, {0, 50, 110}, {5, 5, 32}, TEXT("steel"), false);
-    Box(Island, {0, 36, 125}, {5, 29, 5}, TEXT("steel"), false);
-    Shape(Island, Cylinder, {0, 22, 121}, {6, 6, 8}, TEXT("steel"), false);
-    Box(Island, {13, 51, 104}, {18, 5, 5}, TEXT("steel"), false);
-    auto *Water = Group(TEXT("kitchen.water"), {848, -275, 101});
-    Shape(Water, Cylinder, {0, 0, 0}, {2.7f, 2.7f, 37}, TEXT("water"), false);
+
+    const FVector IslandCenter(890, -185, 0);
+    auto *Island = Group(TEXT("kitchen.island"), IslandCenter, 90);
+    AddFurnishing(Island, TEXT("House/SM_KitchenIsland"));
+    auto *Water = Group(TEXT("kitchen.water"), IslandCenter + FVector(-22, 0, 101));
+    AddFurnishing(Water, TEXT("House/SM_TapWater"), {}, false)->SetMaterial(0, Materials.FindChecked(TEXT("water")));
     Water->Visible(false);
-    auto *Dishes = Group(TEXT("kitchen.dishes"), {880, -275, 85});
-    for (int I = 0; I < 4; ++I)
-    {
-        Shape(Dishes, Cylinder, {0, 0, I * 2.f}, {40, 40, 2}, TEXT("white"), false);
-        Shape(Dishes, Cylinder, {0, 0, I * 2.f + 1}, {30, 30, .3f}, TEXT("tile2"), false);
-    }
-    Shape(Dishes, Cylinder, {14, 27, 7}, {13, 13, 15}, TEXT("white"), false);
-    Table(TEXT("kitchen.table"), {1335, -275, 0}, {126, 110, 0});
-    for (float Y : {-353.f, -197.f})
-    {
-        auto *Chair = Group(FString::Printf(TEXT("chair.%d"), int(Y)), {1335, Y, 0});
-        Box(Chair, {0, 0, 45}, {50, 50, 8}, TEXT("wood"));
-        Box(Chair, {0, Y < -275 ? -23.f : 23.f, 74}, {50, 5, 65}, TEXT("wood"));
-        for (float X : {-19.f, 19.f})
-            for (float S : {-19.f, 19.f})
-                Box(Chair, {X, S, 21}, {5, 5, 42}, TEXT("wood"));
-    }
-    auto *Fridge = Group(TEXT("kitchen.fridge"), {1048, -421, 0}, -90);
-    Box(Fridge, {30, 0, 110}, {20, 110, 220}, TEXT("black"));
-    for (float Y : {-53.f, 53.f})
-        Box(Fridge, {0, Y, 110}, {70, 5, 220}, TEXT("black"));
-    for (float Z : {5.f, 217.f})
-        Box(Fridge, {0, 0, Z}, {70, 110, 6}, TEXT("black"));
-    for (float Z : {55.f, 110.f, 165.f})
-        Box(Fridge, {0, 0, Z}, {65, 100, 3}, TEXT("steel"), false);
-    auto *FridgeDoor = Group(TEXT("kitchen.fridgeDoor"), {995, -380, 0}, 90);
-    Box(FridgeDoor, {0, -53, 110}, {8, 110, 220}, TEXT("black"));
-    Box(FridgeDoor, {9, -92, 130}, {9, 5, 45}, TEXT("steel"), false);
+    auto *Dishes = Group(TEXT("kitchen.dishes"), IslandCenter + FVector(10, 0, 85));
+    AddFurnishing(Dishes, TEXT("House/SM_SinkDishes"), {}, false);
+    auto *Counter = Group(TEXT("kitchen.wallCounter"), {846, -431, 0}, -90);
+    AddFurnishing(Counter, TEXT("House/SM_WallCounter"));
+    AddFurnishing(Group(TEXT("kitchen.range"), {1026, -430, 0}), TEXT("House/SM_Range"));
+    auto *Fridge = Group(TEXT("kitchen.fridge"), {1148, -421, 0}, -90);
+    AddFurnishing(Fridge, TEXT("House/SM_Refrigerator"));
+    auto *FridgeDoor = Group(TEXT("kitchen.fridgeDoor"), {1095, -380, 0}, 90);
+    AddFurnishing(FridgeDoor, TEXT("House/SM_RefrigeratorDoor"));
     auto *Magnets = Group(TEXT("kitchen.magnets"));
     Magnets->AttachToActor(FridgeDoor, FAttachmentTransformRules::KeepRelativeTransform);
     Magnets->SetActorRelativeTransform(FTransform::Identity);
@@ -409,10 +332,39 @@ void ASAHouse::Furnish()
         Shape(Magnets, Sphere, {7, Y, Z}, {4, 12, 12}, Colors[I % 3], false);
     }
     Magnets->Visible(false);
+
+    auto *Breakfast = Group(TEXT("kitchen.table"), {1554, -175, 0}, 90);
+    AddFurnishing(Breakfast, TEXT("House/SM_BreakfastTable"));
+    for (float X : {1476.f, 1632.f})
+    {
+        auto *Chair = Group(FString::Printf(TEXT("chair.%d"), int(X)), {X, -175, 0}, X < 1554 ? 90 : -90);
+        AddFurnishing(Chair, TEXT("House/SM_BreakfastChair"));
+    }
+    auto *Dining = Group(TEXT("dining.table"), {228, -314, 0});
+    AddFurnishing(Dining, TEXT("House/SM_DiningTable"));
+    for (float X : {184.f, 274.f})
+        for (float Y : {-388.f, -242.f})
+        {
+            auto *Seat = Group(FString::Printf(TEXT("dining.chair.%d.%d"), int(X), int(Y)), {X, Y, 0},
+                               Y < -314 ? 180 : 0);
+            AddFurnishing(Seat, TEXT("House/SM_DiningChair"));
+        }
+    auto *Sideboard = Group(TEXT("dining.sideboard"), {290, -438, 0});
+    AddFurnishing(Sideboard, TEXT("House/SM_DiningSideboard"));
 }
 void ASAHouse::Reset()
 {
+    ClearNight();
+    ReleaseTools();
+    ShiftRooms(1);
+    LeftHand = RightHand = {};
+    for (const TCHAR *Id : {TEXT("upstairs.master.bed"), TEXT("upstairs.bath.toilet"),
+                            TEXT("laundry.appliance.1598"), TEXT("laundry.appliance.1810")})
+        Props.FindChecked(Id)->FindComponentByClass<UStaticMeshComponent>()->SetVisibility(true);
+    SetDaylight(false);
+    ResetDressing();
     ClearStickers();
+    DoorHand = {};
     for (auto &Door : Doors)
         Door.Value = {};
     SetSleepScene(false, false, 0);
@@ -440,9 +392,7 @@ void ASAHouse::Animate(float Delta)
         if (StaticAge >= .12f)
         {
             StaticAge = 0;
-            for (auto P : StaticPixels)
-                P->SetMaterial(0,
-                               Materials.FindChecked(FString::Printf(TEXT("static%d"), StaticRandom.RandRange(0, 3))));
+            TVInterference->SetScalarParameterValue(TEXT("Sequence"), StaticRandom.RandRange(1, 4096));
         }
         if (TV->Words)
             TV->Words->SetVisibility(FMath::Fmod(TVAge, 5.f) > 3.6f);

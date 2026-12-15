@@ -30,8 +30,12 @@ class STILLAWAKE_API ASAHUD : public AHUD
     void Slider(const FString &Label, float X, float Y, float &Value, float Min, float Max, float Step,
                 ASAGameMode *Game);
     void Toggle(const FString &Label, float X, float Y, bool &Value, ASAGameMode *Game);
+    void DrawPlayerNote(ASAGameMode *Game);
     void DrawSettings(ASAGameMode *Game);
     void DrawSleep(const ASAGameMode *Game);
-    void DrawCaption(const FString &Caption, float Size);
+    void DrawDay(const ASAGameMode *Game);
+    void DrawPhoto(const ASAGameMode *Game, float X, float Y, float Height);
+    void DrawPhone(const ASAGameMode *Game);
+    void DrawCaption(const FString &Caption, float Size, float Y = 620);
     void DrawGlimpse(const ASAGameMode *Game);
 };

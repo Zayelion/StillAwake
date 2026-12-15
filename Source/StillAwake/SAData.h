@@ -58,8 +58,16 @@ struct FSAHunt
     FString StartLine, SleepLine;
     double SleepPressure = 1;
 };
+struct FSADay
+{
+    TArray<FString> Tasks;
+    FString Messages, Entry, Thought, Copy, Reminder, Email, Night;
+    SA::SleepProfile Profile;
+};
 struct FSAContent
 {
+    TMap<FString, FString> Chores;
+    TArray<FSADay> Days;
     TArray<FSAAnomaly> Anomalies;
     TArray<FSAStory> Stories;
     TArray<FSAHunt> Hunts;
@@ -70,5 +78,6 @@ struct FSAContent
     bool Load(FString &Error);
 
   private:
+    bool LoadDays(const FJsonObject &Root, FString &Error);
     bool LoadCycles(const FJsonObject &Root, FString &Error);
 };

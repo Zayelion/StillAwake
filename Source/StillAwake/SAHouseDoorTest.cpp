@@ -2,6 +2,7 @@
 
 #include "SACharacter.h"
 #include "Components/BoxComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -32,6 +33,28 @@ bool FSAHouseDoorTest::RunTest(const FString &Parameters)
     auto *Player = World->SpawnActor<ASACharacter>(Porch, FRotator::ZeroRotator, Spawn);
     if (!TestNotNull(TEXT("Door presses use a player capsule"), Player))
         return false;
+    if (!TestNotNull(TEXT("The player has a skinned body"), Player->Body->GetSkinnedAsset()))
+        return false;
+    TestFalse(TEXT("The body cannot obstruct a door"), Player->Body->IsCollisionEnabled());
+    for (FName Joint : {FName("hand_l"), FName("hand_r"), FName("foot_l"), FName("foot_r")})
+        TestTrue(TEXT("Player rig contains ") + Joint.ToString(), Player->Body->GetBoneIndex(Joint) != INDEX_NONE);
+    for (const FString &Side : {FString(TEXT("_l")), FString(TEXT("_r"))})
+    {
+        const auto CheckJoint = [&](const FString &Child, const FString &Parent)
+        {
+            TestEqual(TEXT("Hand joint parent for ") + Child + Side, Player->Body->GetParentBone(*(Child + Side)),
+                      FName(*(Parent + Side)));
+        };
+        CheckJoint(TEXT("thumb"), TEXT("hand"));
+        CheckJoint(TEXT("thumbtip"), TEXT("thumb"));
+        for (int32 Finger = 0; Finger < 4; ++Finger)
+        {
+            const FString N = FString::FromInt(Finger);
+            CheckJoint(TEXT("digit") + N, TEXT("hand"));
+            CheckJoint(TEXT("distal") + N, TEXT("tip") + N);
+            CheckJoint(TEXT("tip") + N, TEXT("digit") + N);
+        }
+    }
 
     const auto ReadYaw = [Door, Closed]
     {
@@ -77,11 +100,19 @@ bool FSAHouseDoorTest::RunTest(const FString &Parameters)
 
     TestTrue(TEXT("A closed door physically blocks the player's path"), SweepAperture() == Door);
     TestTrue(TEXT("Walking into range starts opening without interact input"), Press(Porch, Inward));
+    TestTrue(TEXT("The hand arrives before the panel moves"), FMath::IsNearlyZero(ReadYaw()) &&
+             House->DoorHand.Normal.Equals(-Inward) && !House->DoorHand.bGrip);
+    const FVector FirstContact = House->DoorHand.Point;
     const double Started = ReadYaw();
     TestTrue(TEXT("Opening away from the porch starts at a shallow angle"), Started <= 0 && Started > -20);
     TestFalse(TEXT("The same press does not restart a moving door"), House->UpdateDoors(.55f, Player, Inward));
     const double Partial = ReadYaw();
     TestTrue(TEXT("The door passes smoothly through a partial angle"), Partial < Started && Partial > -80);
+    TestTrue(TEXT("The palm tracks the turning panel"), !FirstContact.Equals(House->DoorHand.Point, 1.) &&
+             House->DoorHand.Normal.Equals(-Door->GetActorForwardVector(), .001));
+    Press(Closed.TransformPosition({8, 64, 88}), Inward);
+    TestTrue(TEXT("Sliding past the hinge keeps the palm on the panel until the shoulders clear"),
+             !House->DoorHand.bGrip && House->DoorHand.Point.Z > 140);
 
     // Put the capsule in the remaining swing to verify that the pusher is ignored by the door query.
     Player->SetActorLocation(Closed.TransformPosition({63, 26, 88}), false, nullptr, ETeleportType::TeleportPhysics);
@@ -89,11 +120,49 @@ bool FSAHouseDoorTest::RunTest(const FString &Parameters)
     TestTrue(TEXT("The door reaches 90 degrees without treating its pusher as furniture"),
              FMath::IsNearlyEqual(ReadYaw(), -90., 1.));
     TestNull(TEXT("An open door leaves the capsule's path clear"), SweepAperture());
+    House->UpdateDoors(2.f, Player);
+    TestTrue(TEXT("The return stroke waits for the capsule to clear"), FMath::IsNearlyEqual(ReadYaw(), -90., 1.));
+    Player->SetActorLocation(Foyer + Inward * 83);
+    House->UpdateDoors(.56f, Player);
+    TestTrue(TEXT("Leaving starts a gradual pull behind the player"), ReadYaw() > -89 && ReadYaw() < -45 &&
+             House->DoorHand.bGrip);
+    TestTrue(TEXT("Turning back catches the door before it shuts"), Press(Foyer, -Inward));
+    House->UpdateDoors(2.f, Player);
+    TestTrue(TEXT("The passage reopens on a quick return"), FMath::IsNearlyEqual(ReadYaw(), -90., 1.));
+    Press(Porch - Inward * 82, -Inward);
+    House->UpdateDoors(2.f, Player);
+    TestTrue(TEXT("Returning to the porch closes the door"), Door->GetActorTransform().Equals(Closed, .01));
 
     House->Reset();
     TestTrue(TEXT("Walking into range on the other side starts an opening"), Press(Foyer, -Inward));
     House->UpdateDoors(2.f, Player);
     TestTrue(TEXT("The same door opens away from the foyer"), FMath::IsNearlyEqual(ReadYaw(), 90., 1.));
+    Press(Closed.TransformPosition({-15, 44, 88}), FVector::ZeroVector);
+    House->UpdateDoors(2.f, Player);
+    TestTrue(TEXT("Pausing in the opening holds the door"), FMath::IsNearlyEqual(ReadYaw(), 90., 1.));
+    Press(Porch - Inward * 82, -Inward);
+    House->UpdateDoors(2.f, Player);
+    TestTrue(TEXT("Exiting from the opposite side also shuts the door"), Door->GetActorTransform().Equals(Closed, .01));
+
+    House->Reset();
+    Press(Porch, Inward);
+    House->UpdateDoors(1.3f, Player, Inward);
+    Press(Foyer, Inward);
+    Press(Foyer, -Inward);
+    House->UpdateDoors(2.f, Player);
+    House->UpdateDoors(2.f, Player);
+    TestTrue(TEXT("Reversing before full extension cancels the queued pull"), House->ShouldCloseDoor(DoorId));
+
+    House->Reset();
+    Press(Porch, Inward);
+    House->UpdateDoors(2.f, Player);
+    Press(Foyer + Inward * 80, Inward);
+    House->UpdateDoors(.6f, Player);
+    const FVector BehindLatch = Door->GetActorTransform().TransformPosition({38, 84, 88});
+    Player->SetActorLocation(BehindLatch, false, nullptr, ETeleportType::TeleportPhysics);
+    House->UpdateDoors(2.f, Player);
+    TestTrue(TEXT("Walking against the back of a closing door cannot pin its latch"),
+             Door->GetActorTransform().Equals(Closed, .01));
 
     House->Reset();
     Player->SetActorLocation(Porch, false, nullptr, ETeleportType::TeleportPhysics);
@@ -143,6 +212,7 @@ bool FSAHouseDoorTest::RunTest(const FString &Parameters)
         for (double Side : {-1., 1.})
         {
             const FVector Pusher = Shut.TransformPosition({Side * 65, 45, 88});
+            Player->SetActorLocation(Pusher, false, nullptr, ETeleportType::TeleportPhysics);
             House->ToggleDoor(Entry.Key, Pusher);
             House->UpdateDoors(2.f, Player);
             const double Angle = FMath::Abs(FMath::FindDeltaAngleDegrees(Shut.Rotator().Yaw,

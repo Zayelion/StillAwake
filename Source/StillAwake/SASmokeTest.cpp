@@ -4,6 +4,7 @@
 #include "SACharacter.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "SAData.h"
 #include "Components/TextRenderComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -75,7 +76,25 @@ bool ASASmokeTest::ObserveFrontDoor(float Delta)
     if (PreviousFrontDoorAngle >= 1 && Angle <= 45 && Angle > PreviousFrontDoorAngle + .001)
         FrontDoorTravelTime += Delta;
     if (Scenario == 0 && PreviousFrontDoorAngle < 35 && Angle >= 35)
+    {
+        const auto *Player = Game->Character();
+        const FVector Palm = Game->House->DoorHand.Point;
+        const auto GetHandDistance = [&](FName Wrist)
+        {
+            const auto Hand = Player->Body->GetBoneTransformByName(Wrist, EBoneSpaces::WorldSpace);
+            return FVector::Dist(Hand.GetLocation(), Palm);
+        };
+        const double Gap = FMath::Min(GetHandDistance(TEXT("hand_l")), GetHandDistance(TEXT("hand_r")));
+        if (!Player->Body->IsVisible() || Gap > 22)
+        {
+            Finish(false, FString::Printf(TEXT("Door push failed at %s, target %s, hand distance %.1f cm, visible %d"),
+                                          *Player->GetActorLocation().ToString(), *Palm.ToString(), Gap,
+                                          Player->Body->IsVisible()));
+            return false;
+        }
+        ++Checks;
         Capture(TEXT("02-door-push"));
+    }
     PreviousFrontDoorAngle = Angle;
     return true;
 }
@@ -144,7 +163,7 @@ void ASASmokeTest::CheckAnomaliesAndStart()
     {
         const auto *Atlas = LoadObject<UTexture2D>(nullptr, TEXT("/Game/StillAwake/Art/T_HouseSurfaces.T_HouseSurfaces"));
         const int32 Mips = Atlas ? Atlas->GetNumMips() : 0;
-        if (Mips <= 1 || !Figures->HasAlphaChannel())
+        if (Mips <= 1 || Atlas->GetSizeX() != 2048 || Atlas->GetSizeY() != 2048 || !Figures->HasAlphaChannel())
         {
             Finish(false, FString::Printf(TEXT("Rendered textures need atlas mipmaps and sprite alpha (mips=%d, alpha=%d)"),
                                           Mips, Figures->HasAlphaChannel()));
@@ -180,7 +199,7 @@ void ASASmokeTest::CheckAnomaliesAndStart()
     }
 
     Game->Save->EndingSeen = false;
-    Game->NewGame();
+    Game->StartInspections();
     if (Game->Stage != ESAStage::Hunt || Game->Cycle != 0 || Game->RouteComplete() ||
         !Game->Character()->GetActorLocation().Equals(ASAHouse::PorchStart(), 5))
     {
@@ -190,9 +209,9 @@ void ASASmokeTest::CheckAnomaliesAndStart()
     ++Checks;
     AimAt(Game->House->Props.FindChecked(TEXT("porch.newspaper"))->GetActorLocation());
     Game->Interact();
-    if (!Game->bNewspaper || Game->CanMove())
+    if (!Game->bNewspaper || Game->CanMove() || !Game->Character()->IsReaching())
     {
-        Finish(false, TEXT("The porch note did not open or stop movement"));
+        Finish(false, TEXT("The porch note did not start the pickup, open and stop movement"));
         return;
     }
     ++Checks;
@@ -239,7 +258,7 @@ void ASASmokeTest::BeginTraversal()
     const TCHAR *DollMark = Scenario == 1 ? TEXT("upstairs.child.doll") : nullptr;
     const TCHAR *PhotoMark = Scenario == 2 ? TEXT("upstairs.master.photo") : nullptr;
     Waypoints = {
-        {{-95, 0, 88}},
+        {{-95, 0, 88}, nullptr, nullptr, Scenario == 0 ? TEXT("outside-night") : nullptr, {-1500, 0, 140}},
         {{150, 0, 88}, TEXT("front.door"), CoatMark, nullptr, {150, 98, 135}},
     };
     if (Scenario == 0)
@@ -249,62 +268,79 @@ void ASASmokeTest::BeginTraversal()
     }
     Waypoints.Append({
         {{336, 0, 88}, nullptr, FoyerMark, nullptr, {336, -95, 118}},
-        {{470, 0, 88}}, {{490, -70, 88}}, {{680, -70, 88}}, {{850, -135, 88}}, {{935, -85, 88}},
+        {{470, 0, 88}}, {{490, -70, 88}}, {{680, -70, 88}}, {{890, -60, 88}},
+    });
+    if (Scenario < 2)
+    {
+        // Circle at walking speed, then reverse at sprint speed with the fridge ajar in hunt two.
+        const FVector Circuit[] = {{734, -78, 88}, {714, -185, 88}, {734, -292, 88}, {890, -310, 88},
+                                   {1046, -292, 88}, {1066, -185, 88}, {1046, -78, 88}};
+        const int Count = UE_ARRAY_COUNT(Circuit);
+        for (int I = 0; I < Count; ++I)
+        {
+            const int Index = Scenario == 0 ? I : Count - 1 - I;
+            Waypoints.Add({Circuit[Index], nullptr, nullptr, nullptr, {}, false, true});
+        }
+        Waypoints.Add({{890, -60, 88}, nullptr, nullptr, nullptr, {}, false, true});
+    }
+    Waypoints.Append({
+        {{935, -60, 88}},
         {{935, 235, 88}, nullptr, TVMark, nullptr, {1090, 235, 155}},
     });
     if (Scenario == 0)
     {
-        // Exercise the deck, rear entry, garage and service stair in addition to the hunt route.
+        // Reach the garage through the open breakfast area.
         Waypoints.Append({
             {{935, 120, 88}, nullptr, nullptr, TEXT("04-family"), {858, 295, 454}},
-            {{935, 60, 88}}, {{1060, 60, 88}}, {{1190, 60, 88}, TEXT("back.door")}, {{1345, 215, 88}},
-            {{1190, 60, 88}}, {{1060, 60, 88}}, {{935, 60, 88}}, {{935, -85, 88}},
-            {{1060, -185, 88}}, {{1220, -185, 88}}, {{1220, -105, 88}}, {{1450, -105, 88}}, {{1470, -402, 88}},
+            {{935, 60, 88}}, {{1060, 60, 88}}, {{1190, 60, 88}, TEXT("back.door")},
+            {{1345, 215, 88}, nullptr, nullptr, TEXT("outside-deck"), {1460, 1700, 210}},
+            {{1190, 60, 88}}, {{1060, 60, 88}}, {{935, 60, 88}}, {{935, -60, 88}},
+            {{1066, -112, 88}}, {{1220, -185, 88}}, {{1370, -342, 88}}, {{1470, -402, 88}},
             {{1665, -409, 88}}, {{1678, -459, 88}},
             {{1678, -573, 88}, TEXT("laundry.door")}, {{1678, -459, 88}}, {{1810, -479, 88}},
             {{1993, -489, 88}, TEXT("garage.entry.door")}, {{1993, -572, 88}},
             {{2200, -572, 88}, nullptr, nullptr, TEXT("05-garage"), {2370, -343, 96}},
             {{1993, -572, 88}}, {{1993, -489, 88}}, {{1810, -479, 88}},
-            {{1665, -409, 88}}, {{1470, -402, 88}}, {{1450, -116, 88}},
-            {{1515, -116, 88}}, {{1757, -116, 259}}, {{1808, -116, 259}},
-            {{1808, -501, 430}}, {{1920, -501, 430}, TEXT("upstairs.rear.door")},
-            {{1980, -501, 430}},
-            {{2170, -500, 430}, TEXT("upstairs.media.door"), nullptr, TEXT("06-media"), {2410, -400, 478}},
-            {{1991, -501, 430}}, {{1991, -605, 430}}, {{1950, -605, 430}},
-            {{1950, -704, 430}, TEXT("upstairs.rear.bath.door")},
-            {{1950, -605, 430}}, {{1991, -605, 430}}, {{1991, -501, 430}}, {{1808, -501, 430}}, {{1590, -500, 430}},
-            {{1590, -282, 430}}, {{1448, -282, 430}, TEXT("upstairs.master.rear.door")},
-            {{1590, -282, 430}}, {{1590, -500, 430}}, {{1808, -501, 430}},
-            {{1808, -116, 259}}, {{1757, -116, 259}}, {{1515, -116, 88}}, {{1450, -105, 88}},
-            {{1220, -105, 88}}, {{1220, -185, 88}}, {{1060, -185, 88}}, {{935, -85, 88}},
+            {{1665, -409, 88}}, {{1470, -402, 88}}, {{1370, -342, 88}},
+            {{1220, -185, 88}}, {{1066, -112, 88}},
         });
     }
-    if (Scenario != 0)
-        Waypoints.Add({{935, -85, 88}});
     Waypoints.Append({
-        {{680, -70, 88}}, {{493, -40, 88}},
+        {{935, -60, 88}}, {{680, -70, 88}}, {{493, -40, 88}},
         {{493, 8, 88}, nullptr, nullptr, Scenario == 0 ? TEXT("07-stairs") : nullptr, {493, 260, 218}},
         {{493, 379, 259}}, {{603, 379, 259}}, {{603, -15, 430}},
         {{800, 0, 430}, nullptr, nullptr, Scenario == 0 ? TEXT("08-gallery") : nullptr, {948, 255, 255}},
         {{815, -63, 430}}, {{850, -63, 430}},
         {{1004, -63, 430}, TEXT("upstairs.master.door")},
-        {{1280, -70, 430}, nullptr, PhotoMark, nullptr, {1369, -332, 422}, true},
+        {{1222, -115, 430}, nullptr, nullptr, Scenario == 0 ? TEXT("10-bedroom") : nullptr, {1222, -535, 439}},
+        {{1310, -288, 430}, nullptr, PhotoMark, nullptr, {1342, -550, 422}, true},
+    });
+    if (Scenario == 0)
+    {
+        Waypoints.Append({
+            {{1448, -282, 430}}, {{1590, -282, 430}, TEXT("upstairs.master.rear.door")}, {{1590, -500, 430}},
+            {{1808, -501, 430}}, {{1920, -501, 430}, TEXT("upstairs.rear.door")}, {{1980, -501, 430}},
+            {{2170, -500, 430}, TEXT("upstairs.media.door"), nullptr, TEXT("06-media"), {2410, -400, 478}},
+            {{1991, -501, 430}}, {{1991, -605, 430}}, {{1950, -605, 430}},
+            {{1950, -704, 430}, TEXT("upstairs.rear.bath.door")},
+            {{1950, -605, 430}}, {{1991, -605, 430}}, {{1991, -501, 430}}, {{1808, -501, 430}}, {{1590, -500, 430}},
+            {{1590, -282, 430}}, {{1448, -282, 430}}, {{1310, -288, 430}},
+        });
+    }
+    Waypoints.Append({
         {{1100, -63, 430}}, {{1100, -262, 430}}, {{1004, -262, 430}},
         {{830, -262, 430}, TEXT("upstairs.ensuite.door"), nullptr,
          Scenario == 0 ? TEXT("09-ensuite") : nullptr, {800, -360, 430}},
         {{1004, -262, 430}}, {{1100, -262, 430}}, {{1100, -63, 430}}, {{1004, -63, 430}},
         {{815, -63, 430}}, {{800, 0, 430}}, {{603, -15, 430}},
-        {{365, -5, 430}}, {{365, -75, 430}}, {{365, -240, 430}, TEXT("upstairs.child.door")},
-        {{300, -300, 430}, nullptr, DollMark, nullptr, {377, -385, 463}},
-        {{365, -240, 430}}, {{365, -5, 430}}, {{310, -5, 430}},
-        {{180, -5, 430}, TEXT("upstairs.bath.door"), TowelMark, nullptr, {120, 119, 442}}, {{365, -5, 430}},
+        {{365, -5, 430}}, {{365, -117, 430}, nullptr, DollMark, Scenario == 0 ? TEXT("09-desk") : nullptr, {304, -214, 435}},
+        {{365, -5, 430}}, {{310, -5, 430}},
+        // Step past the swinging latch before looking toward the towel.
+        {{180, -5, 430}, TEXT("upstairs.bath.door")},
+        {{135, -5, 430}, nullptr, TowelMark, nullptr, {120, 119, 442}}, {{365, -5, 430}},
     });
-    if (Scenario == 0)
-    {
-        Waypoints.Append({{{365, 65, 430}}, {{365, 240, 430}, TEXT("upstairs.third.door")}, {{365, -5, 430}}});
-    }
     Waypoints.Append({{{603, -15, 430}}, {{800, 0, 430}}, {{815, -63, 430}}, {{1004, -63, 430}},
-                      {{1280, -70, 430}, nullptr, nullptr, nullptr, {}, true}});
+                      {{1222, -277, 430}, nullptr, nullptr, nullptr, {}, true}});
 }
 
 void ASASmokeTest::FollowRoute(float Delta)
@@ -346,7 +382,10 @@ void ASASmokeTest::FollowRoute(float Delta)
                                           Scenario + 1, Waypoint, *Step.Position.ToString(), *Position.ToString(), *Blocker));
             return;
         }
-        Player->Controller->SetControlRotation(To.Rotation());
+        if (bPassedFrontDoor)
+            Game->Content.WalkSpeed = Step.bCircleIsland ? ASACharacter::MovementSpeed(300, Scenario == 1) : 425;
+        const FVector Look = Step.bCircleIsland ? FVector(890, -185, 98) - Player->Camera->GetComponentLocation() : To;
+        Player->Controller->SetControlRotation(Look.Rotation());
         Player->AddMovementInput(Direction, 1);
         return;
     }
@@ -382,7 +421,7 @@ void ASASmokeTest::FollowRoute(float Delta)
     }
     ++Checks;
     Game->Interact();
-    if (Game->Stage != (bLast ? ESAStage::HuntResult : ESAStage::Hunt))
+    if (Game->Stage != (bLast ? ESAStage::HuntResult : ESAStage::Hunt) || Game->Character()->IsReaching() != bLast)
     {
         Finish(false, TEXT("Bed interaction began at the wrong point in the hunt"));
         return;
@@ -417,6 +456,8 @@ void ASASmokeTest::TrySleep()
     const auto &Profile = Game->Content.SleepProfiles[static_cast<int>(ExpectedDifficulty)];
     const double ExpectedAdvance = Profile.ClosetAdvanceRate * Game->Content.Hunts[Scenario].SleepPressure /
                                    Profile.ClosetFailureThreshold;
+    for (int I = 0; I < 60 && !Game->Sleep.Closet(); ++I)
+        Game->Tick(.05f);
     const double Before = Game->Sleep.Closet();
     Game->Tick(.4f);
     if (!FMath::IsNearlyEqual(Game->Sleep.Closet() - Before, .4 * ExpectedAdvance, .0001))
@@ -463,11 +504,26 @@ void ASASmokeTest::TrySleep()
         ++Checks;
     }
 
+    const auto *Presence = Game->House->Props.FindChecked(TEXT("upstairs.master.wardrobe.presence")).Get();
     for (int Step = 0; Step < 2400 && Game->Stage == ESAStage::Sleep; ++Step)
     {
+        auto &Night = Game->Sleep;
+        if (Night.HasCat() && Night.IsCovered())
+            Game->SecondaryAction();
+        if (Night.HasCat())
+            Game->Interact();
+        if ((!Night.IsCovered() && Night.Anxiety() > .6) || (Night.IsCovered() && Night.Anxiety() < .15))
+            Game->SecondaryAction();
+        AimAt(Game->House->Props.FindChecked(TEXT("sleep.tv"))->GetActorLocation());
         const bool bOn = Game->Sleep.IsLampOn();
         if ((!bOn && Game->Sleep.Closet() >= .75) || (bOn && Game->Sleep.Closet() <= .45))
         {
+            if (Presence->IsHidden() != bOn)
+            {
+                Finish(false, TEXT("The closet monster did not fade with the bedside lamp"));
+                return;
+            }
+            ++Checks;
             Game->Interact();
             if (Game->Sleep.IsLampOn() == bOn)
             {
@@ -497,7 +553,7 @@ void ASASmokeTest::VerifyEnding()
         return;
     if (bEndingCaptured)
     {
-        Finish(true, TEXT("Completed all three physical house routes and paired sleeps, including sticker judgments, "
+        Finish(true, TEXT("Completed nine story days, eight nights and all three physical house routes, including sticker judgments, "
                           "pause, closet warning, retry, ending, and save reload"));
         return;
     }
@@ -526,7 +582,7 @@ void ASASmokeTest::Tick(float Delta)
         return;
     Age += Delta;
     ScenarioAge += Delta;
-    if (Age > 360)
+    if (Age > 480)
     {
         Finish(false, TEXT("Integration test timed out"));
         return;
@@ -539,7 +595,8 @@ void ASASmokeTest::Tick(float Delta)
             Game = nullptr;
             return;
         }
-        Capture(TEXT("01-title"));
+        AddTickPrerequisiteActor(Game->Character());
+        Capture(TEXT("00-player-note"));
     }
     if (Game->Stage == ESAStage::Error)
     {
@@ -554,6 +611,31 @@ void ASASmokeTest::Tick(float Delta)
             PendingImage = nullptr;
         }
         Wait -= Delta;
+        return;
+    }
+    if (Checks == 0)
+    {
+        Game->Escape();
+        Game->Interact();
+        if (Game->Stage != ESAStage::PlayerNote || Game->CanMove() || Game->CanLook())
+        {
+            Finish(false, TEXT("Startup note did not wait for acknowledgement"));
+            return;
+        }
+        ++Checks;
+        Game->AcknowledgeNote();
+        if (Game->Stage != ESAStage::Menu || Game->Story.Day != 0 || !Game->Audio)
+        {
+            Finish(false, TEXT("Acknowledgement did not open the title menu"));
+            return;
+        }
+        ++Checks;
+        Capture(TEXT("01-title"));
+        return;
+    }
+    if (!bStoryChecked)
+    {
+        CheckStory();
         return;
     }
     if (Game->Stage == ESAStage::Menu)

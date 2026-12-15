@@ -19,6 +19,10 @@ bool IsInsideHouse(const FVector &Point)
 {
     if (Point.X < 0 || Point.X > 2510 || Point.Z < -1 || Point.Z > 620)
         return false;
+    if (Point.Z >= 342 && Point.X < 432)
+        return Point.Y >= (Point.X < 255 ? -141 : -260) && Point.Y <= 132;
+    if (Point.Z >= 342 && Point.X >= 930 && Point.X <= 1514 && Point.Y < -470)
+        return Point.Y >= -630;
     if (Point.X <= 1122)
         return FMath::Abs(Point.Y) <= 470;
     if (Point.Z >= 342 && Point.X <= 1514)
@@ -113,20 +117,21 @@ bool ASAShadowEyes::IsShadowed(const ASAHouse &House, const FHitResult &Hit, con
         if (Lux >= ShadowLux)
             return false;
     }
-    for (const TCHAR *Id : {TEXT("sleep.bedsideLight"), TEXT("sleep.fill")})
+    for (const TCHAR *Id : {TEXT("sleep.bedsideLight"), TEXT("sleep.fill"),
+                            TEXT("upstairs.master.readingLight"), TEXT("upstairs.master.windowLight")})
         if (const auto *Fixture = House.Props.FindRef(Id).Get())
             Lux += Contribution(Fixture->FindComponentByClass<UPointLightComponent>());
     return Lux < ShadowLux;
 }
 
 void ASAShadowEyes::Observe(const ASAHouse *House, const FVector &Origin, const FVector &Direction,
-                           const AActor *Viewer, float Delta)
+                           const AActor *Viewer, float Delta, float MinimumDistance)
 {
     FHitResult Hit;
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(SAShadowGaze), false, Viewer);
     if (!House || !IsInsideHouse(Origin) ||
         !GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * 740, ECC_Visibility, Query) ||
-        !IsInsideHouse(Hit.ImpactPoint) || !CanAnchorTo(Hit))
+        Hit.Distance < MinimumDistance || !IsInsideHouse(Hit.ImpactPoint) || !CanAnchorTo(Hit))
     {
         Reset();
         return;
@@ -155,7 +160,7 @@ void ASAShadowEyes::Observe(const ASAHouse *House, const FVector &Origin, const 
         return;
     }
     LookSeconds += Delta;
-    if (LookSeconds <= LookThreshold)
+    if (LookSeconds <= (MinimumDistance > 0 ? 1.3 : LookThreshold))
         return;
 
     if (IsHidden())

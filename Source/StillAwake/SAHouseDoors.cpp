@@ -10,6 +10,8 @@ constexpr double HingeInset = 3.6;
 constexpr double LeafLength = 96. - HingeInset - 1.;
 constexpr double SwingDuration = 1.65;
 constexpr double PushReach = 82.;
+constexpr double ReachDuration = .16;
+constexpr double ExitClearance = 44.;
 
 double GetSwingAngle(double Progress)
 {
@@ -33,9 +35,8 @@ struct FSwingBox
 // Cover the slab, raised panels and handles of the room door.
 const FSwingBox DoorSwingBoxes[] = {
     {{0, LeafLength / 2, 104}, {2, LeafLength / 2, 103}},
-    {{0, 48, 55}, {3.6, 36.5, 40}},
-    {{0, 48, 151}, {3.6, 36.5, 40}},
-    {{0, 83, 103}, {8.8, 5, 7}},
+    {{0, 45.7, 104}, {2.8, 34.75, 87}},
+    {{0, 84, 101}, {11.35, 3.6, 3.6}},
 };
 
 bool CanSwingThrough(const UWorld &World, const FTransform &Closed, double From, double To,
@@ -81,18 +82,7 @@ void ASAHouse::AddRoomDoor(const FString &Id, FVector Hinge, float Yaw)
     const FVector Pivot = Hinge + FRotator(0, Yaw, 0).RotateVector({0, HingeInset, 0});
     auto *Leaf = Group(Id, Pivot, Yaw);
     Doors.Add(Id);
-    Box(Leaf, {0, LeafLength / 2, DoorHeight / 2}, {4, LeafLength, DoorHeight - 2}, TEXT("oak"));
-    for (float Side : {-1.f, 1.f})
-    {
-        for (float Z : {55.f, 151.f})
-        {
-            Box(Leaf, {Side * 2.4f, 48, Z}, {1.1f, 73, 80}, TEXT("walnut"), false);
-            Box(Leaf, {Side * 3.2f, 48, Z}, {.8f, 67, 74}, TEXT("doorInset"), false);
-        }
-        Box(Leaf, {Side * 2.8f, 85, 101}, {2, 6, 10}, TEXT("brass"), false);
-        Shape(Leaf, Sphere, {Side * 5.6f, 85, 103}, {6, 5, 5}, TEXT("brass"), false);
-        Box(Leaf, {Side * 7.5f, 81, 103}, {2, 10, 2}, TEXT("brass"), false);
-    }
+    AddFurnishing(Leaf, TEXT("House/SM_PanelDoor"));
     auto *Frame = Group(Id + TEXT(".frame"), Hinge, Yaw);
     for (float Y : {-2.f, 98.f})
     {
@@ -128,6 +118,10 @@ void ASAHouse::ToggleDoor(const FString &Id, const FVector &Pusher)
     const double OpenSide = Swing->Progress != 0 ? FMath::Sign(Swing->Progress) : (Side >= 0 ? 1. : -1.);
     Swing->Target = ShouldCloseDoor(Id) ? 0. : OpenSide;
     Swing->bBlocked = false;
+    Swing->bManual = true;
+    Swing->bTrailing = false;
+    Swing->EntrySide = Swing->Target == 0 ? 0 : FMath::Sign(Side);
+    Swing->ReachTime = ReachDuration;
 }
 
 bool ASAHouse::UpdateDoors(float DeltaSeconds, const AActor *Player, const FVector &Travel)
@@ -135,6 +129,8 @@ bool ASAHouse::UpdateDoors(float DeltaSeconds, const AActor *Player, const FVect
     if (DeltaSeconds <= 0)
         return false;
     bool bPushed = false;
+    DoorHand = {};
+    double NearestHand = 420.;
     const FVector Direction = Travel.GetSafeNormal2D();
     for (auto &Entry : Doors)
     {
@@ -142,31 +138,60 @@ bool ASAHouse::UpdateDoors(float DeltaSeconds, const AActor *Player, const FVect
         auto *Leaf = Props.FindChecked(Entry.Key).Get();
         const FTransform Closed = Leaf->Baseline * GetActorTransform();
         FCollisionQueryParams Query(SCENE_QUERY_STAT(RoomDoor), false, Player);
+        bool InClosingArc = false;
         if (Player)
         {
             const FVector Origin = Player->GetActorLocation();
             const FVector Local = Closed.InverseTransformPosition(Origin);
+            InClosingArc = Swing.Progress * Leaf->GetActorTransform().InverseTransformPosition(Origin).X > 0;
             double Crossing = 0;
             bool bApproaching = IsPushingDoor(Local, Closed.InverseTransformVectorNoScale(Direction), Crossing);
-            if (bApproaching && !Swing.bApproaching && (Swing.Target == 0 || Swing.bBlocked))
+            if (bApproaching && !Swing.bApproaching)
             {
                 FHitResult Hit;
                 const FVector Contact = Closed.TransformPosition({0, Crossing, Local.Z});
                 bApproaching = !GetWorld()->LineTraceSingleByChannel(Hit, Origin, Contact, ECC_Visibility, Query) ||
                                Hit.GetActor() == Leaf;
-                if (bApproaching)
+                if (bApproaching && (Swing.Target == 0 || Swing.bBlocked || Swing.bTrailing))
                 {
-                    Swing.Target = Local.X >= 0 ? 1. : -1.;
+                    // A quick return catches the moving leaf before it shuts.
+                    Swing.Target = Swing.bTrailing && InClosingArc ? FMath::Sign(Swing.Progress) : FMath::Sign(Local.X);
+                    Swing.ReachTime = Swing.bTrailing ? 0 : ReachDuration;
+                    Swing.bManual = false;
+                    Swing.bTrailing = false;
                     Swing.bBlocked = false;
                     bPushed = true;
                 }
+                if (bApproaching)
+                    Swing.EntrySide = FMath::Sign(Local.X);
             }
             Swing.bApproaching = bApproaching;
+
+            // Arm the return stroke only after passing through the opening on this floor.
+            if (Swing.EntrySide != 0 && Swing.Target != 0 && Local.Z > 0 && Local.Z < DoorHeight &&
+                Local.X * Swing.EntrySide < -ExitClearance && FMath::Abs(Local.X) < 2 * DoorWidth &&
+                Local.Y > -10 && Local.Y < DoorWidth + 10)
+            {
+                Swing.EntrySide = 0;
+                Swing.bTrailing = true;
+            }
+            if (Swing.bTrailing && Swing.Target != 0 && (Swing.Progress == Swing.Target || Swing.bBlocked))
+            {
+                Swing.Target = 0;
+                Swing.ReachTime = ReachDuration;
+                Swing.bBlocked = false;
+                bPushed = true;
+            }
         }
         if (Swing.bBlocked || Swing.Progress == Swing.Target)
             continue;
+        // A capsule touching the back of a closing leaf must still let it move away.
+        const double MoveTime = FMath::Max(0., DeltaSeconds - Swing.ReachTime);
+        Swing.ReachTime = FMath::Max(0., Swing.ReachTime - DeltaSeconds);
+        if (Swing.Target == 0 && InClosingArc)
+            Query.ClearIgnoredSourceObjects();
         Query.AddIgnoredActor(Leaf);
-        const double End = FMath::FInterpConstantTo(Swing.Progress, Swing.Target, double(DeltaSeconds), 1. / SwingDuration);
+        const double End = FMath::FInterpConstantTo(Swing.Progress, Swing.Target, MoveTime, 1. / SwingDuration);
         // Smoothstep's steepest slope is 135 degrees per unit of progress.
         const int Steps = FMath::CeilToInt(FMath::Abs(End - Swing.Progress) * 135.);
         const double Start = Swing.Progress;
@@ -176,11 +201,31 @@ bool ASAHouse::UpdateDoors(float DeltaSeconds, const AActor *Player, const FVect
             Swing.Progress = AdvanceSwing(*GetWorld(), Closed, Swing.Progress, Next, Query);
             if (Swing.Progress == Next)
                 continue;
-            Swing.bBlocked = true;
+            Swing.bBlocked = Swing.Target != 0;
             break;
         }
         Leaf->SetActorRelativeRotation(Leaf->Baseline.GetRotation() *
                                        FQuat(FVector::UpVector, FMath::DegreesToRadians(GetSwingAngle(Swing.Progress))));
+        if (Swing.Progress == 0 && Swing.Target == 0)
+            Swing.bTrailing = false;
+        if (!Player)
+            continue;
+        const FTransform Panel = Leaf->GetActorTransform();
+        const FVector LocalHand = Panel.InverseTransformPosition(Player->GetActorLocation());
+        const double Face = LocalHand.X < 0 ? -1. : 1.;
+        // The capsule slides along the panel before the shoulders clear the frame.
+        const bool Grip = Swing.bManual || Swing.bTrailing;
+        const double Slide = 25 * FMath::SmoothStep(0., .55, FMath::Abs(Swing.Progress));
+        const FVector Contact = Grip ? FVector(Face * 10, 84, 101)
+                                     : FVector(Face * 3, FMath::Clamp(LocalHand.Y - 6. + Slide, 30., 74.), 158);
+        const FVector Point = Panel.TransformPosition(Contact);
+        const double Distance = FVector::Dist(Point, Player->GetActorLocation() + FVector(0, 0, 51));
+        const bool ManualReach = Swing.bManual && !Swing.bTrailing && FMath::Abs(Swing.Target - Swing.Progress) > .7;
+        if (Distance < NearestHand && (Distance < 125 || ManualReach))
+        {
+            NearestHand = Distance;
+            DoorHand = {Point, Panel.GetUnitAxis(EAxis::X) * Face, Grip};
+        }
     }
     return bPushed;
 }

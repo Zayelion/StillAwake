@@ -1,6 +1,8 @@
 # Still Awake
 
-A first-person psychological horror game built in native Unreal Engine C++. Inspect both floors and mark suspected anomalies with Fix it stickers, then return to bed. Your inspection affects the next sleep sequence. Complete three inspection and sleep cycles to reach the ending.
+A first-person psychological horror game built in native Unreal Engine C++. In **New game**, wake in the bedroom, read the list beside the bed, and follow the household routine. Check in with Mara and write in the bedside journal before trying to sleep. The story spans nine mornings and eight nights.
+
+**Anomaly hunts** starts the original three inspection and sleep cycles. Inspect both floors and mark suspected anomalies with Fix it stickers. Your inspection affects the next sleep sequence.
 
 The current prototype is **0.3.0**, targeting **Windows x64** with **Unreal Engine 5.8.4**. Steam distribution is planned. This repository contains preparation templates.
 
@@ -17,9 +19,15 @@ The current prototype is **0.3.0**, targeting **Windows x64** with **Unreal Engi
 
 1. Open `StillAwake.uproject` in the matching Unreal installation. Generate Visual Studio project files and build `StillAwakeEditor` / Development Editor / Win64 if requested.
 2. Open `/Game/StillAwake/Maps/House` and use Play in Editor.
-3. Use WASD and mouse to move and look, Shift to run, E or left click to interact, Escape to pause or go back, and J/K to turn journal pages. Walk into a hinged door to push it open. Aim at the door and press E or left click to swing it by hand. In bed, E or left click toggles the lamp.
+3. Use WASD and mouse to move and look, Shift to run, E or left click to interact, Escape to pause or go back, and J/K to turn journal pages. Walk into a hinged door to push it open. Aim at the door and press E or left click to swing it by hand.
 
-You can retry a failed sleep sequence with the same inspection result. The game saves settings, journal unlocks, and ending completion. A new run starts with the first inspection.
+During the day, press **P** to open the phone, **Tab** to switch between messages, calendar and email, and **J/K** to revisit conversations. Aim at the list, journal or photograph and press **E** to examine it. Right-click during a chore to stop. Aim at its target and interact again to resume. Cleaning leaves the cleared portion of a surface clean. Check the list again after a pet makes a mess.
+
+In bed, **E / left click** switches the lamp or shoos a cat from your lap. **Right-click** raises and lowers the covers. Darkness fills Sleep. The Sanity meter measures distress and reaching 100% ends the attempt. Light drives the closet figure back and clears creeping hands. Lower the covers to shoo the cat before switching the light off.
+
+Use the covers to recover sanity faster, especially on later nights. Listen for the closet door. From night five, turn toward the TV on the right and watch until the figure withdraws. If it escapes, looking back at the TV or lowering the covers triggers an attack.
+
+Retrying a failed sleep keeps the day's progress. The existing version 2 save stores settings, journal unlocks, and ending completion. Starting a story run resets the day and its readable history so later entries stay hidden until you reach them again.
 
 `Tools/Prepare-Content.py` is an Unreal Editor Python script for preparing the House map/material. It requires the compiled editor module and Unreal's Python plugin; it is not a standalone Python program.
 
@@ -31,7 +39,7 @@ From the project root, run:
 npm run build
 ```
 
-This runs source/native/pipeline checks, compiles the editor, prepares content, runs Unreal automation and traversal tests, and packages a **Development** Windows player. It verifies the package and runs its smoke test before printing the executable path. Keep the complete packaged folder together.
+This runs the checks, compiles the editor, prepares content, and packages a **Development** Windows player. Copy or launch **`Builds/Development/StillAwake.exe`** on its own. It unpacks the Unreal files into a temporary folder at launch and removes them after a normal exit. Saves stay in the Windows user profile.
 
 | Command | Result |
 | --- | --- |
@@ -40,7 +48,7 @@ This runs source/native/pipeline checks, compiles the editor, prepares content, 
 | `npm run build:editor` | Checks and editor compilation, without starting Unreal |
 | `npm test` | Source, native rule, and pipeline regression checks; no Unreal installation needed |
 
-Output goes to `Builds/<run-id>/Windows/StillAwake.exe`. Logs and `pipeline-result.json` go to `Saved/Pipeline/<run-id>/`. A verified build replaces the previous player for its configuration. A failed build leaves that player available. Use `Builds/latest-development.json` to find the current Development player. Builds create no ZIPs and perform no uploads. Launch the printed executable for visual/audio playtesting.
+Full builds replace `Builds/Development/StillAwake.exe` or `Builds/Shipping/StillAwake.exe` only after the new executable passes its smoke test. Close the previous player before replacing it. Failed builds keep the working copy. Logs and `pipeline-result.json` go to `Saved/Pipeline/<run-id>/`. Local builds perform no uploads.
 
 `ProjectVersion` in `Config/DefaultGame.ini` is validated as SemVer. Full builds receive a local sequential build number, recorded in the package and reports and shown on the intro/title screen, such as `v0.3.0 / Build 1`. See [Versions and build numbers](Documentation/Local-Build.md#versions-and-build-numbers) for the counter and release-version policy.
 
