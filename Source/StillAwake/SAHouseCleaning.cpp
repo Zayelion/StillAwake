@@ -8,7 +8,6 @@
 namespace
 {
 using M = ESAWork;
-const FVector Up = FVector::UpVector;
 const TCHAR *FloorJobs[] = {TEXT("clean.spotSweep"), TEXT("clean.sweep"), TEXT("clean.spotVacuum"), TEXT("clean.vacuum")};
 
 FVector GetBagHandle(const FTransform &View)
@@ -129,6 +128,7 @@ void ASAHouse::AnimateWork(const FSAWorkStep &Step, const FTransform &View, doub
     const FRotator Facing(0, View.Rotator().Yaw, 0);
     const FVector Ahead = Facing.Vector();
     const FVector Right = View.GetUnitAxis(EAxis::Y);
+    const FVector Up = FVector::UpVector;
     const double Grip = Ease(0, .18) * (1 - Ease(.82, 1));
     const double Reach = Ease(.05, .26) * (1 - Ease(.74, .96));
     const double Phase = Ease(.2, .82) * 4 * UE_DOUBLE_PI;

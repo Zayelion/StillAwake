@@ -12,7 +12,7 @@ namespace
 const FString TaskList = TEXT("story.list");
 const FString BedsideJournal = TEXT("story.journal");
 const FString FamilyPhoto = TEXT("upstairs.master.photo");
-const FString Frame = TEXT("painting.397");
+const FString StoryPictureFrame = TEXT("painting.397");
 const FString Closet = TEXT("upstairs.master.wardrobe");
 const FString CopyList = TEXT("story.copy");
 const FString StoryBed = TEXT("upstairs.master.bed");
@@ -88,7 +88,7 @@ FString ASAGameMode::ClueId() const
 {
     switch (Story.Day)
     {
-    case 1: return Frame;
+    case 1: return StoryPictureFrame;
     case 3: return FamilyPhoto;
     case 4:
     case 6: return Closet;
@@ -279,7 +279,7 @@ FString ASAGameMode::DayAction(const FString &Id) const
     if (const auto *Job = Work.Find(Id)) return Job->Current().Hint;
     if (Id == TaskList) return TEXT("Read today's list");
     if (Id == BedsideJournal) return TEXT("Open the journal");
-    if (Id == Frame) return TEXT("Straighten the picture");
+    if (Id == StoryPictureFrame) return TEXT("Straighten the picture");
     if (Id == FamilyPhoto) return TEXT("Look at the photograph");
     if (Id == Closet) return bClosetOpen ? TEXT("Look inside") : TEXT("Open the closet");
     if (Id == CopyList) return TEXT("Read the list");
@@ -385,7 +385,7 @@ void ASAGameMode::InteractDay(const FString &Id)
         Feedback.Reset();
         if (Id == FamilyPhoto)
             View = ESAView::Photo;
-        if (Id == Frame)
+        if (Id == StoryPictureFrame)
         {
             House->StraightenPicture();
             Player->Reach(ESAAction::Switch, House->Props.FindChecked(Id)->GetActorLocation());

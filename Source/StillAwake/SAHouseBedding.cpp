@@ -7,7 +7,6 @@ namespace
 {
 using M = ESAWork;
 const FVector Mattress(1222, -493, 396);
-const FVector Rug(1222, -350, 344);
 
 FTransform PlacePillow(int I, bool Aside)
 {
@@ -151,6 +150,7 @@ void ASAHouse::AnimateBedding(const FSAWorkStep &Step, const FTransform &View, d
     }
     if (Motion == M::LiftBasket || Motion == M::SetBasketDown)
     {
+        const FVector Rug(1222, -350, 344);
         const bool LiftBasket = Motion == M::LiftBasket;
         const FTransform Carry(Facing, Arms.GetLocation() + Ahead * 8 - Up * 23);
         const auto Base = BlendLoad(LiftBasket ? Basket->Baseline : FTransform(FRotator(0, -90, 0), Rug),
